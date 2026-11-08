@@ -102,26 +102,39 @@ data Op a where
 
 -- Instantiate the same errseq component at either storage location. Its
 -- debugging return is discarded by mapping_set_error.
-setErrorSequence :: Op Word32 -> (Word32 -> Word32 -> Op Word32)
-  -> ES.ErrorCode -> Program ()
-setErrorSequence readWord cas code = go (ES.startSet code)
-  where
-    go pc@(ES.SetRead _) = Request readWord $ \actual ->
-      go (snd (ES.stepSet actual pc))
-    go pc@(ES.SetCAS _ old new) = Request (cas old new) $ \actual ->
-      go (snd (ES.stepSet actual pc))
-    go (ES.SetDone _) = Done ()
+setSequenceStep :: Op Word32 -> (Word32 -> Word32 -> Op Word32)
+  -> ES.SetPC -> Program ES.SetPC
+setSequenceStep readWord cas pc = case pc of
+  ES.SetRead _ -> Request readWord $ \actual -> Done (snd (ES.stepSet actual pc))
+  ES.SetCAS _ old new -> Request (cas old new) $ \actual -> Done (snd (ES.stepSet actual pc))
+  ES.SetDone _ -> Done pc
+
+data PublishPC = MappingSequence ES.SetPC | PublicationHost
+  | SuperSequence ES.SetPC | LegacyFlag | PublicationComplete
+  deriving (Eq, Ord, Show)
+
+publicationStep :: ES.ErrorCode -> PublishPC -> Program PublishPC
+publicationStep code pc = case pc of
+  MappingSequence (ES.SetDone _) -> Done PublicationHost
+  MappingSequence micro ->
+    setSequenceStep ReadErrorWord CompareExchangeError micro `andThen` (Done . MappingSequence)
+  PublicationHost -> Request MappingHasHost $ \host ->
+    Done (if host then SuperSequence (ES.startSet code) else LegacyFlag)
+  SuperSequence (ES.SetDone _) -> Done LegacyFlag
+  SuperSequence micro ->
+    setSequenceStep ReadSuperblockError CompareExchangeSuperblockError micro `andThen` (Done . SuperSequence)
+  LegacyFlag -> Request (if ES.errorNumber code == 28 then SetLegacyENOSPC else SetLegacyEIO)
+    (\() -> Done PublicationComplete)
+  PublicationComplete -> Done PublicationComplete
 
 -- include/linux/pagemap.h: mapping_set_error, nonzero error branch.
 -- Three distinct publications: mapping errseq, optional superblock errseq,
 -- then the legacy flag. An observer can run between them.
 recordMappingError :: ES.ErrorCode -> Program ()
-recordMappingError code =
-  setErrorSequence ReadErrorWord CompareExchangeError code `andThen` \() ->
-    Request MappingHasHost $ \host ->
-      (if host then setErrorSequence ReadSuperblockError CompareExchangeSuperblockError code
-       else Done ()) `andThen` \() ->
-        Request (if ES.errorNumber code == 28 then SetLegacyENOSPC else SetLegacyEIO) Done
+recordMappingError code = go (MappingSequence (ES.startSet code))
+  where
+    go PublicationComplete = Done ()
+    go pc = publicationStep code pc `andThen` go
 
 expandErrorRecording :: Program a -> Program a
 expandErrorRecording (Done a) = Done a
@@ -207,16 +220,35 @@ expandWaiting pageShift (Request op resume) =
 -- this invocation owns the file lock. Error-word writers need not take it.
 -- CAS returns the value actually encountered, whether or not it exchanges.
 -- These are SC interaction points, not an LKMM model.
-advanceError :: ES.AdvancePC -> Program Int
-advanceError pc = case pc of
+advanceStep :: ES.AdvancePC -> Program ES.AdvancePC
+advanceStep pc = case pc of
   ES.AdvanceRead _ -> Request ReadErrorWord $ \shared ->
-    advanceError (snd (ES.stepAdvance shared pc))
+    Done (snd (ES.stepAdvance shared pc))
   ES.AdvanceCAS old new -> Request (CompareExchangeError old new) $ \actual ->
-    advanceError (snd (ES.stepAdvance actual pc))
+    Done (snd (ES.stepAdvance actual pc))
   ES.AdvanceStore new -> Request (WriteCursor new) $ \() ->
     -- This transition uses no shared-word input.
-    advanceError (snd (ES.stepAdvance 0 pc))
-  ES.AdvanceDone result _ -> Done result
+    Done (snd (ES.stepAdvance 0 pc))
+  ES.AdvanceDone _ _ -> Done pc
+
+data ObservePC = ObserveCursor | ObserveCheck Word32 | ObserveAcquire
+  | ObserveReload | ObserveAdvance ES.AdvancePC | ObserveUnlock Int
+  | ObserveClearEIO Int | ObserveClearENOSPC Int | ObservationComplete Int
+  deriving (Eq, Ord, Show)
+
+observationStep :: ObservePC -> Program ObservePC
+observationStep pc = case pc of
+  ObserveCursor -> Request ReadCursor (Done . ObserveCheck)
+  ObserveCheck old -> Request ReadErrorWord $ \shared ->
+    Done (if ES.check shared old == 0 then ObserveClearEIO 0 else ObserveAcquire)
+  ObserveAcquire -> Request LockFile (\() -> Done ObserveReload)
+  ObserveReload -> Request ReadCursor (Done . ObserveAdvance . ES.AdvanceRead)
+  ObserveAdvance (ES.AdvanceDone result _) -> Done (ObserveUnlock result)
+  ObserveAdvance micro -> advanceStep micro `andThen` (Done . ObserveAdvance)
+  ObserveUnlock result -> Request UnlockFile (\() -> Done (ObserveClearEIO result))
+  ObserveClearEIO result -> Request ClearLegacyEIO (\() -> Done (ObserveClearENOSPC result))
+  ObserveClearENOSPC result -> Request ClearLegacyENOSPC (\() -> Done (ObservationComplete result))
+  ObservationComplete _ -> Done pc
 
 errorResult :: Int -> E.Result
 errorResult 0 = Right ()
@@ -228,16 +260,10 @@ errorResult n = Left $ case negate n of
   code -> E.OtherErrno code
 
 observeError :: Program E.Result
-observeError = Request ReadCursor $ \old ->
-  Request ReadErrorWord $ \shared ->
-    if ES.check shared old == 0 then finish 0
-    else Request LockFile $ \() ->
-      Request ReadCursor $ \cursor ->
-        advanceError (ES.AdvanceRead cursor) `andThen` \result ->
-          Request UnlockFile $ \() -> finish result
+observeError = go ObserveCursor
   where
-    finish result = Request ClearLegacyEIO $ \() ->
-      Request ClearLegacyENOSPC $ \() -> Done (errorResult result)
+    go (ObservationComplete result) = Done (errorResult result)
+    go pc = observationStep pc `andThen` go
 
 expandErrorObservation :: Program a -> Program a
 expandErrorObservation (Done result) = Done result
