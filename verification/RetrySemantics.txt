@@ -1,0 +1,78 @@
+Author: Carter Schonwald
+Descriptive filesystem semantics: failed buffered writeback and retry
+
+Scope: an executable fragment of the larger comparative specification, not a
+replacement for the Btrfs/ext4/XFS or namespace/recovery work. Existing systems
+are the subject; RetryImpliesDurable is an application hypothesis to test, not
+a desired filesystem contract. Kernel source revision inspected:
+fa4ad798f6f681031775266044ba1b0cf3c670bd.
+
+Local source root:
+C:/Users/carte/Documents/Codex/2026-11-08/given-the-recent-security-fuckup-of/linux
+
+Source observations from this session:
+- ext4/page-io.c ext4_bio_write_folio clears submitted buffer dirty bits.
+  ext4_finish_bio records mapping/buffer errors and ends writeback without
+  redirtying failed buffers or clearing their uptodate state.
+- ext4_end_io_end skips unwritten conversion on failure; DATA_ERR_ABORT can
+  abort the journal. ext4_iomap_finish_ioend also branches on this option,
+  bypassing size update/unwritten conversion on failed data I/O.
+- ext4/inode.c ext4_enable_buffered_iomap selects an additional buffered path
+  using BUFFERED_IOMAP and inode/features eligibility; inode reinitialization
+  matters when toggling the mount option. Do not merge all ext4 configurations.
+- iomap/buffered-io.c iomap_writeback_folio clears range dirty state;
+  iomap/ioend.c iomap_finish_ioend_buffered_write records mapping errors and
+  calls iomap_finish_folio_write. That helper ends writeback, not redirtying.
+- xfs/xfs_ioend.c xfs_end_ioend_write skips successful extent conversion/size
+  updates on data I/O failure; shared extents trigger COW cancellation and
+  delalloc cleanup. Zoned data I/O failure explicitly forces shutdown in
+  xfs_end_ioend_write_zoned. Plain data failure is not that shutdown branch.
+- btrfs/extent_io.c end_bbio_data_write's comment says clear uptodate on error,
+  but its body only clears writeback, sets mapping error, and finishes ordered
+  extent accounting. subpage.c writeback helpers do not clear uptodate.
+  This comment/body discrepancy is a lead, not proof of the complete later
+  cache behavior: ordered extent completion still needs to be followed.
+
+Model correspondence and explicit boundaries:
+Write: successful buffered write changes cache and dirty state. Rewriting once
+after a failure is a distinct action. Submit transfers dirty work to in-flight
+state; Fail ends writeback without redirtying and records an error epoch.
+For a single failure and one open description, epoch/cursor represents the
+observed errseq behavior; it omits coalescing, wraparound and extra observers.
+Sync is only the quiescent part of fsync after data writeback: it observes an
+unseen error, or successfully flushes device cache. It does not equate OK with
+the application's last desired bytes. Complete is ordinary I/O completion;
+Persist and successful Sync make device contents durable. Crash loses volatile
+contents; the single existing mapped range has no namespace recovery here.
+
+The ordinary-overwrite fragment is grounded in the ext4 buffer-head and XFS
+iomap completion paths. It is not yet an end-to-end verified abstraction of
+either implementation. Btrfs is not assigned this model until ordered cleanup
+is traced. Unwritten/COW mappings, metadata errors, partial writes, concurrent
+writers, flush failures, device retries, namespace operations and restart are
+outstanding parts of the larger spec. StopOnError is only a contrasting
+availability policy; it does not encode a complete ext4 abort or XFS shutdown.
+Failed I/O here leaves old device bytes, one possible failure outcome, not a
+claim that unsuccessful I/O never changes storage. Subsequent I/O may succeed.
+
+Commands (run from the verification directory):
+java -cp C:/Users/carte/Downloads/tla2tools-1.7.4.jar
+  tla2sany.SANY WritebackRetry.tla
+Then use tlc2.TLC -workers 1 -config WritebackRetry.cfg WritebackRetry.tla
+Use WritebackRetryRefute.cfg to search for the false retry hypothesis.
+
+Observed checks, 2026-11-08 16:33 NYC, TLC2 2.19, Java21.0.13:
+- Initial SANY invocation from repository root with verification/ prefix
+  failed module-name/path matching. Running from verification fixed it;
+  syntax and semantic analysis passed before execution.
+- WritebackRetry.cfg: exit0, 100 generated / 72 distinct states, depth11;
+  TypeOK and RecoveredBytes passed; no states left on queue.
+- WritebackRetryRefute.cfg: expected exit1, hypothesis violated. Trace:
+  Init: cache=device=durable=0, epoch=cursor=0, clean, no pending I/O.
+  Write: cache=1, dirty=TRUE.
+  Submit: dirty=FALSE, pending=TRUE.
+  Fail: pending=FALSE, epoch=1; cache=1, device=durable=0.
+  Sync: results=<<EIO>>, cursor=1; bytes unchanged.
+  Sync: results=<<EIO,OK>>; cache=1, device=durable=0.
+  Search stopped with 35 generated /31 distinct states, depth6.
+This is a checker witness for the extracted model, not a kernel execution.
