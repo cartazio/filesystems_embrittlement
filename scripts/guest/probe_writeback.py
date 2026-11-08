@@ -51,8 +51,11 @@ def main() -> None:
     parser.add_argument("--rewrite", action="store_true")
     parser.add_argument("--remount", action="store_true")
     parser.add_argument("--observers", action="store_true")
+    parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--keep-image", action="store_true")
     args = parser.parse_args()
+    if args.snapshot and args.filesystem != "btrfs":
+        parser.error("--snapshot requires btrfs")
     offset = 4096 if args.operation == "append" else 0
     if platform.system() != "Linux" or Path("/proc/sys/kernel/hostname").read_text().strip() != "localhost":
         raise RuntimeError("Expected the disposable Linux guest named localhost")
@@ -64,9 +67,11 @@ def main() -> None:
         stream.truncate(512 * 1024 * 1024)
     mount = directory / "mount"
     mount.mkdir()
+    source_directory = mount / "source" if args.snapshot else mount
+    payload = source_directory / "payload"
     report("environment", kernel=platform.release(), filesystem=args.filesystem,
            directory=str(directory), operation=args.operation, rewrite=args.rewrite,
-           remount=args.remount, observers=args.observers)
+           remount=args.remount, observers=args.observers, snapshot=args.snapshot)
     loop = command("losetup", "--find", "--show", str(image))
     mapped = False
     mounted = False
@@ -89,10 +94,12 @@ def main() -> None:
         command("mkfs." + args.filesystem, "-f" if args.filesystem != "ext4" else "-F", device)
         command("mount", device, str(mount))
         mounted = True
-        fd = os.open(mount / "payload", os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        if args.snapshot:
+            command("btrfs", "subvolume", "create", str(source_directory))
+        fd = os.open(payload, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
         assert os.pwrite(fd, b"A" * 4096, 0) == 4096
         os.fsync(fd)
-        directory_fd = os.open(mount, os.O_RDONLY | os.O_DIRECTORY)
+        directory_fd = os.open(source_directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory_fd)
         finally:
@@ -100,7 +107,7 @@ def main() -> None:
         command("sync")
         read(fd, "baseline")
         if args.observers:
-            observers = [os.dup(fd), os.open(mount / "payload", os.O_RDWR)]
+            observers = [os.dup(fd), os.open(payload, os.O_RDWR)]
         faulty = True
         table(True)
         try:
@@ -114,7 +121,7 @@ def main() -> None:
             sync(observers[0], "fsync_dup_after_original_error")
             sync(observers[1], "fsync_independent_after_original_error")
             sync(observers[1], "fsync_independent_retry")
-            reopened = os.open(mount / "payload", os.O_RDWR)
+            reopened = os.open(payload, os.O_RDWR)
             try:
                 sync(reopened, "fsync_new_open_after_observed_error")
             finally:
@@ -124,6 +131,15 @@ def main() -> None:
             observers.clear()
         sync(fd, "fsync_after_heal")
         read(fd, "cached_read", offset)
+        if args.snapshot:
+            command("btrfs", "subvolume", "snapshot", "-r",
+                    str(source_directory), str(mount / "snapshot"))
+            read(fd, "source_after_snapshot", offset)
+            snapshot_fd = os.open(mount / "snapshot" / "payload", os.O_RDONLY)
+            try:
+                read(snapshot_fd, "snapshot_read", offset)
+            finally:
+                os.close(snapshot_fd)
         try:
             os.posix_fadvise(fd, offset, 4096, os.POSIX_FADV_DONTNEED)
             report("fadvise_dontneed", result=0)
@@ -137,7 +153,7 @@ def main() -> None:
             mounted = False
             command("mount", device, str(mount))
             mounted = True
-            fd = os.open(mount / "payload", os.O_RDWR)
+            fd = os.open(payload, os.O_RDWR)
             read(fd, "read_after_clean_remount", offset)
             if args.operation == "append":
                 read(fd, "prefix_after_failure_remount")
@@ -159,7 +175,7 @@ def main() -> None:
                 mounted = False
                 command("mount", device, str(mount))
                 mounted = True
-                fd = os.open(mount / "payload", os.O_RDWR)
+                fd = os.open(payload, os.O_RDWR)
                 read(fd, "read_rewrite_after_clean_remount", offset)
                 if args.operation == "append":
                     read(fd, "prefix_after_rewrite_remount")

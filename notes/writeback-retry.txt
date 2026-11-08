@@ -400,3 +400,25 @@ failed cleanup, and pending_ordered reaching zero does not establish successful
 data I/O. This follow-up does not resolve the earlier cross-task window between
 folio writeback clearing and error/flag recording. Do not report it as a proved
 race or infer that the normal successful-publication path applies to that case.
+
+Snapshot observation, executed 2026-11-08 on Alpine 6.18.60-0-virt:
+probe_writeback.py btrfs --snapshot
+SHA256 host/upload matched:
+fd608650e5971e42ccab44c7efcc43facd3151df04aea1e81882d7eb92dd0691.
+Ruff and Linux-target Pyright passed. Fresh image and source subvolume; baseline
+4096 A bytes synced, then overwrite with B under dm-flakey error_writes.
+First fsync EIO; heal device; retry fsync returned zero. Source read B.
+`btrfs subvolume snapshot -r source snapshot` exited zero with empty stderr.
+After snapshot creation, source still read B while snapshot/payload read A.
+DONTNEED on source followed by read returned A. Entire probe exited zero and
+removed its detached image. This is one scheduled failure experiment, not a
+crash test or a concurrency-race reproduction. Device-wide fault injection can
+also affect metadata; do not characterize it as data-only injection.
+
+Observed state: source-cache=B, source backing read after eviction=A,
+snapshot-read=A, earlier fsync error=EIO, subsequent fsync return=0,
+snapshot-command status=0. The successful snapshot operation did not preserve
+the bytes visible through the source's cached read after the failed write.
+This is not evidence of an internal structural inconsistency in the snapshot;
+it is a concrete mismatch between source read visibility and snapshot content
+after data loss. The method retains no rerunnable transcript in Git.
