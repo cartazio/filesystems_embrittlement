@@ -15,6 +15,13 @@ import qualified Errseq as ES
 data Range = Range { start :: Int64, end :: Int64 } deriving (Eq, Show)
 
 newtype Folio = Folio Word64 deriving (Eq, Ord, Show)
+newtype Waiter = Waiter Word64 deriving (Eq, Ord, Show)
+
+data WaitPC = AcquireQueue | MarkWaiters | TestBit | EnqueueWaiter
+  | SelfNotify | ReleaseQueue | PrepareSleep | PollNotification | Schedule
+  | RestoreRunning | CheckMembership | AcquireCleanup | RemoveWaiter
+  | ReleaseCleanup | WaitReturned
+  deriving (Eq, Ord, Show)
 
 -- Byte-to-page translation is supplied from the target kernel configuration.
 -- This keeps PAGE_SHIFT and pgoff_t width out of an assumed host ABI.
@@ -35,6 +42,19 @@ data Op a where
   WaitFolio :: Folio -> Op ()
   ReadWritebackBit :: Folio -> Op Bool
   SharedWritebackWait :: Folio -> Op ()
+  -- Fresh stack-local wait entry: not enqueued, WOKEN clear, current task.
+  NewSharedWaiter :: Folio -> Op Waiter
+  LockWaitQueue :: Folio -> Op ()
+  UnlockWaitQueue :: Folio -> Op ()
+  SetFolioWaiters :: Folio -> Op ()
+  EnqueueShared :: Waiter -> Op ()
+  SetOwnNotification :: Waiter -> Op ()
+  SetUninterruptible :: Waiter -> Op ()
+  ReadNotificationAcquire :: Waiter -> Op Bool
+  IOSchedule :: Waiter -> Op ()
+  SetRunning :: Waiter -> Op ()
+  IsEnqueuedCareful :: Waiter -> Op Bool
+  RemoveShared :: Waiter -> Op ()
   ReleaseBatch :: [Folio] -> Op ()
   CondResched :: Op ()
   ObserveError :: Op E.Result
@@ -47,6 +67,44 @@ data Op a where
   ClearLegacyEIO :: Op ()
   ClearLegacyENOSPC :: Op ()
   Ext4Call :: E.Call a -> Op a
+
+-- PG_writeback, SHARED, TASK_UNINTERRUPTIBLE branch of
+-- folio_wait_bit_common plus finish_wait. Each rule exposes one interaction.
+-- WQ_FLAG_DONE is irrelevant to this nonexclusive branch; notification is
+-- WQ_FLAG_WOKEN. Queue identity is supplied by the folio's hashed wait queue.
+waitStep :: Folio -> Waiter -> WaitPC -> Program WaitPC
+waitStep f w pc = case pc of
+  AcquireQueue -> unit (LockWaitQueue f) MarkWaiters
+  MarkWaiters -> unit (SetFolioWaiters f) TestBit
+  TestBit -> Request (ReadWritebackBit f) $ \active ->
+    Done (if active then EnqueueWaiter else SelfNotify)
+  EnqueueWaiter -> unit (EnqueueShared w) ReleaseQueue
+  SelfNotify -> unit (SetOwnNotification w) ReleaseQueue
+  ReleaseQueue -> unit (UnlockWaitQueue f) PrepareSleep
+  PrepareSleep -> unit (SetUninterruptible w) PollNotification
+  PollNotification -> Request (ReadNotificationAcquire w) $ \woken ->
+    Done (if woken then RestoreRunning else Schedule)
+  Schedule -> unit (IOSchedule w) PrepareSleep
+  RestoreRunning -> unit (SetRunning w) CheckMembership
+  CheckMembership -> Request (IsEnqueuedCareful w) $ \enqueued ->
+    Done (if enqueued then AcquireCleanup else WaitReturned)
+  AcquireCleanup -> unit (LockWaitQueue f) RemoveWaiter
+  RemoveWaiter -> unit (RemoveShared w) ReleaseCleanup
+  ReleaseCleanup -> unit (UnlockWaitQueue f) WaitReturned
+  WaitReturned -> Done WaitReturned
+  where unit op next = Request op (\() -> Done next)
+
+sharedWait :: Folio -> Program ()
+sharedWait f = Request (NewSharedWaiter f) $ \w ->
+  let go WaitReturned = Done ()
+      go pc = waitStep f w pc `andThen` go
+  in go AcquireQueue
+
+expandSharedWaiting :: Program a -> Program a
+expandSharedWaiting (Done a) = Done a
+expandSharedWaiting (Request (SharedWritebackWait f) resume) =
+  sharedWait f `andThen` (expandSharedWaiting . resume)
+expandSharedWaiting (Request op resume) = Request op (expandSharedWaiting . resume)
 
 -- mm/page-writeback.c: folio_wait_writeback. A shared wait returning does
 -- not certify that the bit is still clear: writeback can have restarted.
@@ -73,8 +131,8 @@ waitPages range
     waitEach (folio : rest) = Request (WaitFolio folio) $ \() -> waitEach rest
 
 -- Intended target: 64-bit pgoff_t, valid nonnegative file offsets and the
--- target's PAGE_SHIFT. SharedWritebackWait still contains the wait-queue
--- lock, waiter registration, release/acquire notification and scheduling.
+-- target's PAGE_SHIFT. Apply expandSharedWaiting afterward to expose queue
+-- locking, waiter registration, acquire notification and scheduling.
 expandWaiting :: Int -> Program a -> Program a
 expandWaiting _ (Done a) = Done a
 expandWaiting pageShift (Request (WaitRange range) resume) =
