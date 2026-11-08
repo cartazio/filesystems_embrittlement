@@ -31,6 +31,13 @@ zero and detached their mounts/maps/loops. These are one run per filesystem,
 not a power-loss test or an exhaustive comparison. Reproduce with
 `scripts/guest/probe_writeback.py` inside the disposable Linux guest.
 
+The append variant exposed a difference after a **clean remount**: all three
+initially reported an enlarged 8192-byte file after the failed append, but
+ext4 retained size8192 with a zero-filled second block; XFS and Btrfs returned
+to size4096 and EOF at the append offset. Reproduce with
+`probe_writeback.py FILESYSTEM --operation append --remount`. This does not
+establish the corresponding crash-recovery behavior.
+
 The inspected Linux source revision is
 `fa4ad798f6f681031775266044ba1b0cf3c670bd`; do not conflate it with the guest build.
 

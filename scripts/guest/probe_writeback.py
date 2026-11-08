@@ -49,6 +49,7 @@ def main() -> None:
     parser.add_argument("filesystem", choices=["ext4", "xfs", "btrfs"])
     parser.add_argument("--operation", choices=["overwrite", "append"], default="overwrite")
     parser.add_argument("--rewrite", action="store_true")
+    parser.add_argument("--remount", action="store_true")
     parser.add_argument("--keep-image", action="store_true")
     args = parser.parse_args()
     offset = 4096 if args.operation == "append" else 0
@@ -63,7 +64,8 @@ def main() -> None:
     mount = directory / "mount"
     mount.mkdir()
     report("environment", kernel=platform.release(), filesystem=args.filesystem,
-           directory=str(directory), operation=args.operation, rewrite=args.rewrite)
+           directory=str(directory), operation=args.operation, rewrite=args.rewrite,
+           remount=args.remount)
     loop = command("losetup", "--find", "--show", str(image))
     mapped = False
     mounted = False
@@ -112,6 +114,15 @@ def main() -> None:
         except OSError as error:
             report("fadvise_dontneed", errno=error.errno)
         read(fd, "read_after_dontneed", offset)
+        if args.remount:
+            os.close(fd)
+            fd = -1
+            command("umount", str(mount))
+            mounted = False
+            command("mount", device, str(mount))
+            mounted = True
+            fd = os.open(mount / "payload", os.O_RDWR)
+            read(fd, "read_after_clean_remount", offset)
         if args.rewrite:
             try:
                 report("rewrite", written=os.pwrite(fd, b"B" * 4096, offset))

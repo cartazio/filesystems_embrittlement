@@ -176,3 +176,26 @@ with zero-filled readback after the cached new payload is no longer returned.
 Current CacheAfterFailure lacks file-size/hole/unwritten distinctions; expand
 that before claiming it captures these append runs. Next distinguish live
 i_size from persisted size and mappings through remount/recovery observations.
+
+Executed clean-remount comparison, 2026-11-08, same Alpine6.18.60 guest:
+scripts/guest/probe_writeback.py FILESYSTEM --operation append --remount
+No --rewrite. One fresh run per filesystem. All returned4096 from append,
+EIO from fsync under fault, zero from fsync after healing. All showed size8192
+and B bytes cached, then size8192 and zero bytes after DONTNEED, as before.
+After closing the descriptor, successful unmount, mount, and reopen:
+  ext4: size8192, read at offset4096 returns4096 zero bytes.
+  XFS: size4096, read at offset4096 returns0 bytes (EOF).
+  Btrfs: size4096, read at offset4096 returns0 bytes (EOF).
+All three exited0 and detached/removed their disposable images.
+Static checks passed and uploaded script hash matched:
+28ac321ee103c484980fcb277790933ad70da62eb0032c2de9d01b53ec797a77.
+
+This is the first distinguishing observed trace in this failure-probe series.
+It is clean remount, not crash: unmount may perform further I/O and is part of
+the execution being specified. Do not infer a crash-state result from it.
+The findings support separating live i_size and reconstructed file size;
+the exact points where persisted size changes require source attribution and
+additional fault timing exploration. Do not encode one trial as a universal
+filesystem law. Earlier XFS/Btrfs completion-path observations (skipped size
+update on failed data I/O) are candidate mechanisms, not proof that the
+different guest build followed the inspected HEAD path identically.
