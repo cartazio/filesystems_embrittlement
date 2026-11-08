@@ -44,6 +44,25 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BlockFlush.hs` defines the early flush-BIO filter, per-request PREFLUSH/DATA/
+POSTFLUSH selection and phase completion behavior from the pinned block layer.
+It distinguishes immediate completion, direct data dispatch, data followed by
+postflush, and requests consumed by flush sequencing. A phase failure ends the
+sequence instead of executing later phases. Shared queue batching, tag lifetime,
+and actual device persistence are not implemented by this component yet.
+Typecheck and run `CheckBlockFlush.hs` from `models/operational/`. The original
+`blk_insert_flush` C body is also checked against the model's disposition,
+driver flags, initial sequence mask, data-in-flight increment and immediate
+completion with:
+
+```powershell
+uv run scripts/maintenance/check_ext4_translation.py KERNEL_CHECKOUT --component block-flush
+```
+
+The C harness stubs the downstream queue helpers. Its exhaustive Boolean input
+combinations check local control flow, not reachability of every flag/configuration
+combination in the full submission path. Generated output stays in `.generated/`.
+
 For an actual shared-state reachability calculation, run from
 `models/operational/`:
 
