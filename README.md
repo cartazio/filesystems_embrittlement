@@ -74,6 +74,24 @@ hold. Calls, their effects, concurrency, and the feasibility of response
 combinations are not validated by this check. Generated C, binaries and object
 files go only to ignored `.generated/ext4-translation/`.
 
+`models/operational/Errseq.hs` represents the shared 32-bit error word, the
+observer cursor, and suspended read/compare-exchange/cursor-store steps from
+the pinned `lib/errseq.c`. It uses Word32 arithmetic, including counter wrap,
+and admits valid errno values 1..4095. It assumes serialized access to each
+cursor and sequentially consistent interleavings of the represented operations;
+it is not a Linux memory-model proof or a complete filesystem error model.
+Unlike the ext4 caller, it has not yet been differentially checked against C.
+
+From `models/operational/`, check with
+`ghc --make -Wall -Werror -fno-code Errseq.hs ExploreErrseq.hs`, then run
+`runghc ExploreErrseq.hs`. The checked witness has a reader retain EIO while
+a concurrent writer replaces the shared word with ENOSPC; the reader's failed
+compare/exchange leaves ENOSPC pending for its next observation. A separate
+unobserved EIO-then-ENOSPC sequence reports only ENOSPC. Both witnesses ran with
+GHC 9.14.1. Invalid errno warning behavior and set's invalid-input debug return
+are excluded by the constructor; shared-word effects for valid inputs follow
+the inspected source. Public sample/check functions are single-read operations.
+
 Run SANY/TLC from the model's own directory so imports and module names resolve.
 For example, from `models/writeback/`, with the locally installed checker:
 
