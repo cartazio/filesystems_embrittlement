@@ -321,3 +321,51 @@ Carter's interpretation correction: ext4 zero-filled extension and XFS/Btrfs
 EOF both represent failure to preserve the appended data. Their size difference
 describes the damage; it establishes no reliability winner. Syscall return zero
 must be kept distinct from evidence that the intended bytes were preserved.
+
+Btrfs failure-state structure, reread at pinned HEAD 2026-11-08:
+Scope: ordinary buffered COW, one range, last bio completing with an error.
+These are source-local updates, NOT an assertion that each intermediate point
+is externally observable under every locking/scheduling configuration.
+
+extent_io.c:539 end_bbio_data_write first clears each folio range's writeback,
+then records mapping error, then calls btrfs_finish_ordered_extent. In
+subpage.c:783 the ordinary clear operation is folio_end_writeback; the subpage
+variant at :483 calls it when the folio's writeback bitmap becomes empty.
+Thus writeback-ended and mapping-error-recorded must not be one assumed atomic
+transition. The stale comment about clearing uptodate is not implemented here.
+
+ordered-data.c:373 can_finish_ordered_extent updates bytes_left, marks IOERR
+(also setting mapping error on its first transition), and when bytes_left is
+zero sets IO_DONE. These updates hold ordered_tree_lock. The caller then sets
+COW_WRITE_ERROR outside that lock and queues the completion worker. IO_DONE
+does not mean COMPLETE, and COW_WRITE_ERROR is inode state, not extent state.
+
+inode.c:3194 btrfs_finish_one_ordered sees IOERR and jumps to cleanup before
+joining a transaction. Cleanup drops failed extent maps and releases eligible
+reserved COW storage. It then invokes remove_ordered_extent. That function
+(ordered-data.c:647) removes the inode-tree entry and sets COMPLETE under
+ordered_tree_lock, clears PENDING, subsequently decrements pending_ordered if
+needed, removes the root-list entry, and wakes waiters. These are separate
+state components and update points, not a single generic "completed" bit.
+
+Observers at file.c:1628 onward:
+- full fsync calls btrfs_wait_ordered_range; on reaching its wait loop it waits
+  for COMPLETE, collects IOERR, and does not stop at the first extent error.
+  Its initial submission-error return remains a distinct earlier exit.
+- fast fsync captures references to ordered extents, waits for folio writeback,
+  and on a reported error exits before checking COW_WRITE_ERROR. Otherwise that
+  flag forces an ordered-range wait before logging. Final error-cursor checking
+  is a further operation at the common fsync exit.
+- snapshot's btrfs_wait_ordered_extents (ioctl.c:968, ordered-data.c:747)
+  waits for workers that wait for COMPLETE, but returns a count, not IOERR.
+  Snapshot transaction failure is separately reported; an end-to-end successful
+  snapshot after failed data writeback remains untested.
+
+State needed for this slice: folio writeback/uptodate/dirty and cached version;
+mapping error sequence; per-open cursor; bytes_left and IOERR/IO_DONE/COMPLETE/
+PENDING per ordered extent; inode COW_WRITE_ERROR; queued worker position;
+extent-map and file-extent versions; reserved allocation; root/inode membership;
+transaction pending count; each task's program position and held locks.
+Do not freely take the Cartesian product: transitions and lock ownership
+constrain it. In particular, cross-task reachability between writeback clearing
+and error/flag recording needs explicit analysis before claiming a race.
