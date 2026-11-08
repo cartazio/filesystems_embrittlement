@@ -67,3 +67,51 @@ Next investigation
 Add namespace/inode dependency closure and replay to compare historical Btrfs
 single-dentry ancestor logging, full-commit fallback, and all-link ancestor logging.
 Keep application explicit-sync guarantees distinct from stronger Btrfs promises.
+
+Ext4 persistence work graph, source inspection 2026-11-08
+Revision fa4ad798f6f681031775266044ba1b0cf3c670bd. These are control-flow
+dependencies, not measured latency or an established refinement of the model.
+
+Regular-file ext4_sync_file first completes file_write_and_wait_range. On its
+successful path ext4_fsync_journal selects i_sync_tid or i_datasync_tid and asks
+jbd2_trans_will_send_data_barrier whether the relevant barrier is still ahead.
+The query is stateful: for the running transaction it sets t_need_data_flush.
+For an internal journal a committing transaction qualifies only before
+T_COMMIT_JFLUSH. For an external journal it also requires t_need_data_flush and
+a state before T_COMMIT_DFLUSH. An already committed TID returns false.
+With barriers enabled, a false result sets needs_barrier; after ext4_fc_commit
+returns the caller issues a separate filesystem-device flush. That flush is
+attempted even if the commit returned an error; the earlier error takes priority.
+Thus the remaining fsync work depends on transaction phase, not only byte count.
+
+Full JBD2 commit, barriers enabled, async-commit disabled:
+- Submit journal metadata/descriptor buffers; wait for selected inode data.
+- For an external journal, conditionally flush the filesystem device before
+  publishing the commit record (t_need_data_flush or journal-tail advancement).
+- Wait for journal metadata and descriptor/revoke buffer I/O completion.
+- Submit commit record with PREFLUSH|FUA, then wait for its completion.
+For native-FUA storage with volatile cache, the last step becomes a preflush
+followed by an FUA write. The previous write completions need not themselves
+imply persistence. This graph allows earlier data/log work to overlap; it is
+not a sum of independently measured syscall durations.
+
+Async commit changes the graph: commit-record submission precedes the log-buffer
+waits, lacks PREFLUSH|FUA at that submission, and a journal-device flush follows
+the commit-record wait when barriers are enabled. Recovery/checksum conditions
+must be analyzed before interpreting crash cuts of that different graph.
+
+Fast commit is another path, not simply a faster full commit. It flushes eligible
+inode data, snapshots state under journal-update exclusion, writes compact log
+records, and puts PREFLUSH|FUA only on the tail buffer when barriers are enabled.
+ext4_fc_commit waits for fast-commit buffers; ineligibility/errors can fall back
+to full commit. External-journal handling adds a filesystem-device flush.
+
+Failure boundary worth retaining: journal_finish_inode_data_buffers errors are
+logged then locally cleared by the full-commit caller; journal-buffer errors
+instead feed journal abort. This observation does not prove application-visible
+success after data failure: ext4's caller checks writeback errors independently,
+and the filesystem callback can have effects beyond its returned errno.
+
+Sources: fs/ext4/fsync.c:96-176; fs/jbd2/journal.c:607-650;
+fs/jbd2/commit.c:114-177,282-327,764-915;
+fs/ext4/fast_commit.c:664-677,1318-1477,1567-1667.
