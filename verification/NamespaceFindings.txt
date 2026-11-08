@@ -1,0 +1,80 @@
+Author: Carter Schonwald
+Experiment: abstract Btrfs hard-link ancestor selection, version 1
+Kernel HEAD: fa4ad798f6f681031775266044ba1b0cf3c670bd
+
+Evidence and scope
+Historical repair 41bd60676923822de1df2c50b3f9a10171f4338a (2018) describes
+loss of newly linked directories after fsync via another name. The initial fix
+falls back to a full transaction commit. Optimization b8aa330d2acb (2019)
+instead scans all link ancestors. Current fs/btrfs/tree-log.c:7499 implements
+log_all_new_ancestors, including fallback for extended references.
+The model compares these three ancestor-selection strategies as abstractions.
+It is not extracted from C and does not prove those implementations refine it.
+
+Bounded model
+N=4 includes root 0 and three other directories. Parent IDs strictly decrease,
+so initialization enumerates rooted trees up to topological relabeling.
+It varies the nonempty alias set, selected fsync alias, and every ancestor-closed
+initial durable directory set containing root: 1,120 initial states.
+There is one file with at most one link name per containing directory; all its
+links initially exist in memory, and none initially exists in durable state.
+A directory record abstracts both its inode and its naming edge to its parent.
+The live namespace is fixed while logging. Collect selects pending link parents
+one at a time, adding their complete ancestor paths. Publish atomically persists
+the selected directory records and all file references, then acknowledges.
+Crash can occur at each modeled step. Background full commits can mask missing
+selective dependencies and are included as nondeterministic transitions.
+Recovery exposes a link only when its whole ancestor path is durable.
+
+Properties
+SelectedSurvives: after acknowledged fsync and crash, its selected name survives.
+AllLinksSurvive: every live name of the file survives that crash.
+These are different contracts. The second matches the stronger expectation in
+the historical Btrfs repair; neither substitutes for a portable application
+protocol specifying explicit directory fsync operations.
+
+Executed TLC results (2.19; SANY semantic processing passed first)
+NamespaceSingle: AllLinksSurvive fails; counterexample after 5 states in trace.
+  Root and directory 1 each contain a link. Only root is durable. Fsync selects
+  root. Both file references are logged, but directory 1 is not. After recovery
+  the root name survives and directory 1's name does not.
+NamespaceSelected: 14,336 generated / 6,656 distinct, selected-name property holds.
+NamespaceAll: 38,136 generated / 12,252 distinct, both properties hold.
+NamespaceFull: 9,376 generated / 4,320 distinct, both properties hold.
+All three successful runs terminate with zero states left on the queue.
+NamespaceWitness: intentionally rejects acknowledged crash states and finds one,
+confirming that the successful properties are not vacuous from unreachable ack.
+Counterexample runs stop early and do not establish properties they did not fail.
+
+Unbounded Lean result
+AncestorClosure.lean checked using Lean 4.35.0, without Mathlib or sorry.
+collect_spec: collecting a list of names produces exactly the old records union
+all ancestor records of those names. The result is independent of finite bounds.
+all_alias_ancestors_preserved: every ancestor of every listed alias is included.
+collector_is_least: any predicate containing old records and all these ancestors
+contains the collector result. This is minimality by inclusion, not runtime cost.
+The proof permits arbitrary parent functions, including cycles; Ancestor means
+finite reachability along that function. Connecting this to a recoverable rooted
+namespace requires the separate rooted-tree assumptions represented in TLA+.
+Printed axiom dependencies for all three theorems: propext and Quot.sound.
+Lean emits two unused-simp-argument warnings; checking exits successfully.
+No claim is made that TLC's model or the C code was verified by Lean.
+
+Remaining refinement obligations
+- Show that the C traversal enumerates all applicable inode references despite
+  btree iteration/restarts and concurrency, or forces a full commit on failure.
+- Show its ancestor logger persists the required directory metadata and names.
+- Model rename/unlink replay deletion and name conflicts, not just additions.
+- Model inode generation/reuse, log transaction interleavings, errors, and replay.
+- Tie acknowledgement to actual log/device commit completion across crashes.
+- Distinguish metadata consistency, selected pathname durability, all-link
+  durability, and the application's explicitly synced transaction contract.
+
+Reproduce from verification directory
+Use the Java executable and tla2tools.jar paths recorded in Findings.txt.
+java -cp <jar> tla2sany.SANY NamespaceLog.tla
+java -Xmx1g -XX:+UseParallelGC -cp <jar> tlc2.TLC -workers 1
+  -config <configuration>.cfg -metadir <fresh-directory> NamespaceLog.tla
+Configurations: NamespaceSingle, NamespaceSelected, NamespaceAll, NamespaceFull,
+NamespaceWitness. Single and Witness intentionally return failure; others pass.
+C:\Users\carte\.elan\bin\lean.exe AncestorClosure.lean

@@ -1,0 +1,71 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 33 and seed -5890512325262084498 with 1 worker on 32 cores with 981MB heap and 64MB offheap memory [pid: 5076] (Windows 10 10.0 amd64, Eclipse Adoptium 21.0.13 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\Users\carte\Documents\Codex\2026-11-08\given-the-recent-security-fuckup-of\verification\LogCoverage.tla
+Parsing file C:\Users\carte\AppData\Local\Temp\Integers.tla
+Parsing file C:\Users\carte\AppData\Local\Temp\FiniteSets.tla
+Parsing file C:\Users\carte\AppData\Local\Temp\Naturals.tla
+Parsing file C:\Users\carte\AppData\Local\Temp\Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module LogCoverage
+Starting... (2026-11-08 13:50:58)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-08 13:50:58.
+Error: Invariant AcknowledgedEntriesSurvive is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ promised = {}
+/\ live = {}
+/\ epoch = 0
+/\ crashed = FALSE
+/\ coverage = {}
+/\ durable = {}
+/\ loggedEpoch = -1
+/\ acked = FALSE
+
+State 2: <Create line 14, col 11 to line 17, col 83 of module LogCoverage>
+/\ promised = {}
+/\ live = {"a"}
+/\ epoch = 1
+/\ crashed = FALSE
+/\ coverage = {}
+/\ durable = {}
+/\ loggedEpoch = -1
+/\ acked = FALSE
+
+State 3: <Indirect line 19, col 13 to line 23, col 66 of module LogCoverage>
+/\ promised = {}
+/\ live = {"a"}
+/\ epoch = 1
+/\ crashed = FALSE
+/\ coverage = {}
+/\ durable = {}
+/\ loggedEpoch = 1
+/\ acked = FALSE
+
+State 4: <ExplicitFsync line 26, col 18 to line 32, col 54 of module LogCoverage>
+/\ promised = {"a"}
+/\ live = {"a"}
+/\ epoch = 1
+/\ crashed = FALSE
+/\ coverage = {}
+/\ durable = {}
+/\ loggedEpoch = 1
+/\ acked = TRUE
+
+State 5: <Crash line 37, col 10 to line 38, col 86 of module LogCoverage>
+/\ promised = {"a"}
+/\ live = {"a"}
+/\ epoch = 1
+/\ crashed = TRUE
+/\ coverage = {}
+/\ durable = {}
+/\ loggedEpoch = 1
+/\ acked = TRUE
+
+104 states generated, 62 distinct states found, 34 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 5 and the 95th percentile is 5).
+Finished in 00s at (2026-11-08 13:50:58)

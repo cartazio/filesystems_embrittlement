@@ -1,0 +1,102 @@
+Author: Carter Schonwald
+Investigation: log coverage, publication, and fsync shortcuts
+Version: 1
+Kernel HEAD: fa4ad798f6f681031775266044ba1b0cf3c670bd
+
+New historical evidence
+9573a365ff9ff45da9222d3fe63695ce562beb24, authored 2026-03-03:
+  btrfs: log new dentries when logging parent dir of a conflicting inode
+An indirect log operation marked a parent directory as logged without logging
+its new dentries. A later explicit fsync of that parent could be a no-op; a new
+directory then disappeared on recovery. The commit provides a concrete syscall
+sequence and identifies a3baaf0d786e (2019) as the introducing fix.
+The repair is an ancestor of our HEAD (git merge-base --is-ancestor exited 0).
+This is an already-fixed implementation bug, not a newly discovered HEAD bug.
+
+Actual repair at tree-log.c:6316
+Clear ctx->log_new_dentries, call btrfs_log_inode(LOG_INODE_ALL), and, on success
+with that flag set, call log_new_dir_dentries before releasing the inode.
+The caller restores the original context flag afterwards.
+
+Coverage experiment, LogCoverage.tla
+Two possible newly created directory entries, repeated creation and fsync,
+background commits, and crash. A coverage token represents every record needed
+to recover an entry, not just the directory key. loggedEpoch abstracts multiple
+C freshness fields. Fixed namespace additions only: no rename, deletion, reuse,
+errors, or concurrency within the atomic logging/publication action.
+
+Results (SANY checked before TLC; TLC 2.19):
+CoverageBuggy: counterexample, acknowledged entries missing after crash.
+CoverageFixed: 225 generated / 100 distinct states; no violation, queue empty.
+CoverageQualified: 277 generated / 124 distinct states; no violation, queue empty.
+Fixed models completing coverage during indirect logging, motivated by the patch.
+Qualified is a hypothetical alternative that checks coverage before skipping;
+it is NOT the algorithm in Linux and is not a proposed patch.
+
+Concurrency/publication experiment, LogPublication.tla
+This removes the atomic-logging assumption for one log generation and one
+indirect logger. Separate steps begin a writer, mark the inode, collect required
+records, end the writer, publish the log, acknowledge a shortcut fsync, and crash.
+The publisher and fsync waiter can interleave with logger steps. Publication is
+still abstractly atomic and reliable, using the storage-contract assumption
+studied separately in FlushProtocol. We have not proved composition of models.
+
+Source-to-model obligations
+Begin/EndWriter:
+  start_log_trans increments root->log_writers (tree-log.c:334).
+  btrfs_end_log_trans decrements it and wakes waiters (tree-log.c:386).
+  btrfs_log_inode_parent calls end_log_trans after ancestor/dentry logging,
+  with full-commit fallback for negative errors (tree-log.c:7708-7722).
+MarkInode:
+  btrfs_log_inode stamps logged_trans and conditionally last_log_commit
+  (tree-log.c:7194-7227). Existence-only logging is deliberately distinguished.
+WaitWriters:
+  btrfs_sync_log holds root->log_mutex and calls wait_for_writer before starting
+  log writeback (tree-log.c:3314-3354); wait_for_writer checks log_writers and
+  releases/reacquires the mutex around sleep (tree-log.c:3200).
+DurableGate:
+  btrfs_inode_in_log checks generation, inode last_sub_trans <= last_log_commit,
+  AND last_sub_trans <= the root's last successful log commit
+  (btrfs_inode.h:463). skip_inode_logging also checks ordered extents (file.c:1491).
+Publish:
+  btrfs_sync_log waits for log extents, writes superblocks, handles failures,
+  then advances root last_log_commit (tree-log.c:3501-3572).
+  write_all_supers supplies device flush/FUA ordering as previously inspected.
+
+Important distinction in C
+root->log_transid_committed is a completion/progress counter; it increments on
+shared success/error exits too. It is NOT the same as root->last_log_commit.
+Waiting callers return ctx->log_ret. The successful-publication marker advances
+only after the successful superblock write path. The model's published Boolean
+abstracts successful durable publication, not just finished work.
+
+Publication experiment results
+PublicationGood: 14 generated / 14 distinct; no violation, queue empty.
+PublicationNoWait: mark inode -> publish before dependency collection ->
+  acknowledge -> crash; missing dependency. Deliberate mutated abstract protocol.
+PublicationNoGate: mark inode -> acknowledge before publication -> crash.
+  Deliberate mutated abstract protocol, not the actual shortcut predicate.
+PublicationIncomplete: collect step omits a required record, end writer, publish,
+  acknowledge, crash. Waiting and durable publication cannot repair missing work.
+All three variants violate AckSafe; the emitted traces are saved separately.
+
+What this establishes and does not establish
+The models distinguish three requirements with executable counterexamples.
+The code contains concrete mechanisms corresponding to each requirement.
+This is NOT a proof those mechanisms implement the model under the Linux memory
+model, multiple log generations, multiple roots, inode eviction, rename/unlink,
+I/O errors, zoned devices, or concurrent full transaction commit. In particular
+generation rollover, error propagation, and log snapshot selection remain open.
+No kernel crash-injection run has been performed.
+
+Reproduction
+Java/jar paths are in Findings.txt. Parse LogCoverage.tla and LogPublication.tla
+with tla2sany.SANY first. Then use tlc2.TLC -workers 1 -config NAME.cfg
+-metadir FRESH_DIRECTORY MODULE.tla. Good/Fixed/Qualified pass; mutated variants
+are expected to exit with an invariant violation. Source filenames match TLA+
+module names. All experiments run natively on Windows.
+
+Next empirical step
+Recover the actual upstream regression test and its on-disk recovery oracle,
+then build a native-hosted disposable Linux test VM for crash replay. This will
+provide evidence about the C implementation rather than only our abstraction.

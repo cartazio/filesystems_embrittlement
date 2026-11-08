@@ -1,0 +1,69 @@
+Author: Carter Schonwald
+Experiment: one-update block persistence protocol, version 1
+Date: 2026-11-08
+Kernel source: fa4ad798f6f681031775266044ba1b0cf3c670bd
+
+Question
+Can a recovered commit refer to data which did not persist? Can an acknowledged
+update disappear? These are separate safety properties, not liveness claims.
+
+Model
+One update uses two distinct initially absent atomic blocks: data and commit.
+The host submits data, waits for ordinary completion, optionally flushes, submits
+commit, then acknowledges on commit completion. Commit optionally uses FUA.
+The device may persist any issued write before or after ordinary completion.
+Crash discards issued/completed volatile state; stable blocks survive.
+Acknowledged is a ghost observation of what the caller was told before crash.
+Recovery accepts an update exactly when its commit block survived.
+BeforeCommit with Pref=TRUE abstracts successful preflush completion. A crash
+within a flush has no subsequent commit submitted; existing Persist steps admit
+partial progress in persisting previously issued blocks.
+
+Properties
+RecoverySafe: after crash, persistent commit implies persistent data.
+AckDurable: after crash, an acknowledged update has both blocks persistent.
+
+Executed evidence: SANY semantic processing passed before TLC execution.
+TLC 2.19, tools release 1.7.4; Java Temurin 21.0.13; one worker, breadth first.
+
+Plain: AckDurable counterexample (both blocks lost after acknowledgement).
+PlainSafety: RecoverySafe counterexample (commit persists before data).
+FuaOnly: RecoverySafe counterexample (completed FUA commit, data still volatile).
+PreflushOnly: AckDurable counterexample (data persists, commit lost).
+PreflushSafety: RecoverySafe holds; 23 generated / 15 distinct states, queue empty.
+PreflushFua: both hold; 21 generated / 13 distinct states, queue empty.
+Failing runs stop at a counterexample; their printed graph depths do not imply
+exhaustive exploration. TLC uses state fingerprints; these are model-checking
+results, not independently checked deductive proofs.
+
+Implementation connection, not a completed refinement proof
+fs/jbd2/commit.c: journal_submit_commit_record sets REQ_PREFLUSH | REQ_FUA when
+JBD2_BARRIER is enabled and async commit is disabled. Other modes need separate
+analysis of their checksum/recovery and ordering protocols.
+fs/btrfs/disk-io.c: barrier_all_devices submits and waits for per-device flushes;
+the superblock-writing path calls it when barriers are enabled, before writing
+superblocks. write_dev_supers uses FUA for the primary superblock; later mirrors
+may lag. A single commit block does not yet model that mirrored recovery policy.
+
+Scope and exclusions
+This is not an fsync/application namespace model or an SSD implementation model.
+No torn blocks, repeated updates, overwrite/reuse, errors, multiple devices,
+concurrent host transactions, checksummed commit rejection, or dishonest devices.
+The named data block can stand for prerequisite payload/metadata, but that
+interpretation still needs a refinement argument for each filesystem path.
+
+Reproduction (from this directory, native Windows PowerShell)
+Java executable:
+C:\Users\carte\AppData\Local\Programs\Temurin21Portable\jdk-21.0.13+9-jre\bin\java.exe
+Jar:
+C:\Users\carte\Downloads\tla2tools-1.7.4.jar
+Parse first: java -cp <jar> tla2sany.SANY FlushProtocol.tla
+Then: java -XX:+UseParallelGC -cp <jar> tlc2.TLC -workers 1 -config
+      <configuration>.cfg -metadir <fresh-state-directory> FlushProtocol.tla
+Configuration names: Plain, PlainSafety, FuaOnly, PreflushOnly, PreflushSafety,
+PreflushFua. Exit 1 for the four counterexamples is expected; success exits 0.
+
+Next investigation
+Add namespace/inode dependency closure and replay to compare historical Btrfs
+single-dentry ancestor logging, full-commit fallback, and all-link ancestor logging.
+Keep application explicit-sync guarantees distinct from stronger Btrfs promises.

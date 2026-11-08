@@ -1,0 +1,65 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 116 and seed -6511490984520518694 with 1 worker on 32 cores with 981MB heap and 64MB offheap memory [pid: 6232] (Windows 10 10.0 amd64, Eclipse Adoptium 21.0.13 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\Users\carte\Documents\Codex\2026-11-08\given-the-recent-security-fuckup-of\verification\LogPublication.tla
+Parsing file C:\Users\carte\AppData\Local\Temp\Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module LogPublication
+Starting... (2026-11-08 13:52:01)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-08 13:52:01.
+Error: Invariant AckSafe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ diskCoverage = FALSE
+/\ inodeMarked = FALSE
+/\ crashed = FALSE
+/\ active = FALSE
+/\ published = FALSE
+/\ coverage = FALSE
+/\ writerPC = 0
+/\ acknowledged = FALSE
+
+State 2: <Begin line 14, col 10 to line 17, col 47 of module LogPublication>
+/\ diskCoverage = FALSE
+/\ inodeMarked = FALSE
+/\ crashed = FALSE
+/\ active = TRUE
+/\ published = FALSE
+/\ coverage = FALSE
+/\ writerPC = 1
+/\ acknowledged = FALSE
+
+State 3: <MarkInode line 18, col 14 to line 21, col 51 of module LogPublication>
+/\ diskCoverage = FALSE
+/\ inodeMarked = TRUE
+/\ crashed = FALSE
+/\ active = TRUE
+/\ published = FALSE
+/\ coverage = FALSE
+/\ writerPC = 2
+/\ acknowledged = FALSE
+
+State 4: <FsyncShortcut line 35, col 18 to line 39, col 66 of module LogPublication>
+/\ diskCoverage = FALSE
+/\ inodeMarked = TRUE
+/\ crashed = FALSE
+/\ active = TRUE
+/\ published = FALSE
+/\ coverage = FALSE
+/\ writerPC = 2
+/\ acknowledged = TRUE
+
+State 5: <Crash line 40, col 10 to line 42, col 52 of module LogPublication>
+/\ diskCoverage = FALSE
+/\ inodeMarked = TRUE
+/\ crashed = TRUE
+/\ active = TRUE
+/\ published = FALSE
+/\ coverage = FALSE
+/\ writerPC = 2
+/\ acknowledged = TRUE
+
+13 states generated, 12 distinct states found, 4 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-11-08 13:52:01)

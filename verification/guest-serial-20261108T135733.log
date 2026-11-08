@@ -1,0 +1,243 @@
+udhcpc: started, v1.37.0
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 10.0.2.15, server 10.0.2.2
+udhcpc: lease of 10.0.2.15 obtained from 10.0.2.2, lease time 86400
+7[fetch https://dl-cdn.alpinelinux.org/alpine...]8[0K7  1%                                             8[0K7  3% #                                           8[0K7  5% ##                                          8[0K7  7% ###                                         8[0K7  8% ###                                         8[0K7 10% ####                                        8[0K7 13% #####                                       8[0K7 15% ######                                      8[0K7 16% #######                                     8[0K7 17% #######                                     8[0K7 18% ########                                    8[0K7 19% ########                                    8[0K7 20% ########                                    8[0K7 21% #########                                   8[0K7 22% #########                                   8[0K7 23% ##########                                  8[0K7 24% ##########                                  8[0K7 25% ###########                                 8[0K7 27% ############                                8[0K7 29% ############                                8[0K7 30% #############                               8[0K7 31% #############                               8[0K7 32% ##############                              8[0K7 33% ##############                              8[0K7 34% ###############                             8[0K7 35% ###############                             8[0K7 36% ################                            8[0K7 39% #################                           8[0K7 41% ##################                          8[0K7 43% ###################                         8[0K7 45% ###################                         8[0K7 47% ####################                        8[0K7 49% #####################                       8[0K7 51% ######################                      8[0K7 53% #######################                     8[0K7 55% ########################                    8[0K7 57% #########################                   8[0K7 59% ##########################                  8[0K7 61% ###########################                 8[0K7 64% ############################                8[0K7 66% #############################               8[0K7 68% ##############################              8[0K7 69% ##############################              8[0K7 71% ###############################             8[0K7 73% ################################            8[0K7 75% #################################           8[0K7 76% #################################           8[0K7 77% ##################################          8[0K7 78% ##################################          8[0K7 79% ###################################         8[0K7 81% ###################################         8[0K7 82% ####################################        8[0K7 84% #####################################       8[0K7 85% #####################################       8[0K7 86% ######################################      8[0K7 87% ######################################      8[0K7 88% ######################################      8[0K7 88% #######################################     8[0K7 89% #######################################     8[0K7 90% #######################################     8[0K7 91% ########################################    8[0K7 92% ########################################    8[0K7 93% #########################################   8[0K7 95% ##########################################  8[0K7 97% ##########################################  8[0K7 98% ########################################### 8[0K7100% ############################################8[0K
+
+   OpenRC 0.63.2 is starting up Linux 6.18.60-0-virt (x86_64)
+
+ * /proc is already mounted
+ * Mounting /run ... [ ok ]
+ * /run/openrc: creating directory
+ * /run/lock: creating directory
+ * /run/lock: correcting owner
+ * Caching service dependencies ... [ ok ]
+ * Remounting devtmpfs on /dev ... [ ok ]
+ * Mounting /dev/mqueue ... [ ok ]
+Connecting to dl-cdn.alpinelinux.org (151.101.130.132:443)
+saving to '/lib/modloop-virt'
+modloop-virt           0% |                                |  192k  0:01:55 ETAmodloop-virt          71% |**********************          | 15.6M  0:00:00 ETAmodloop-virt         100% |********************************| 21.9M  0:00:00 ETA
+'/lib/modloop-virt' saved
+ * Mounting modloop /lib/modloop-virt ... * Verifying modloop
+ [ ok ]
+ * Mounting security filesystem ... [ ok ]
+ * Mounting debug filesystem ... [ ok ]
+ * Mounting trace filesystem ... [ ok ]
+ * Mounting persistent storage (pstore) filesystem ... [ ok ]
+ * Mounting bpf filesystem ... [ ok ]
+ * Starting busybox mdev ... [ ok ]
+ * Scanning hardware for mdev ... [ ok ]
+ * Loading hardware drivers ... [ ok ]
+ * Loading modules ... [ ok ]
+ * Setting system clock using the hardware clock [UTC] ... [ ok ]
+ * Checking local filesystems  ... [ ok ]
+ * Remounting filesystems ... [ ok ]
+ * Mounting local filesystems ... [ ok ]
+ * Configuring kernel parameters ... [ ok ]
+ * Creating user login records ... [ ok ]
+ * Cleaning /tmp directory ... [ ok ]
+ * Setting hostname to localhost from /etc/hostname ... [ ok ]
+ * Starting busybox syslog ... [ ok ]
+ * Starting firstboot ... [ ok ]
+
+Welcome to Alpine Linux 3.24
+Kernel 6.18.60-0-virt on x86_64 (/dev/ttyS0)
+
+localhost login: root
+Welcome to Alpine!
+
+The Alpine Wiki contains a large amount of how-to guides and general
+information about administrating Alpine systems.
+See <https://wiki.alpinelinux.org/>.
+
+You can setup the system with the command: setup-alpine
+
+You may change this message by editing /etc/motd.
+
+localhost:~# [6napk add btrfs-progs xfsprogs e2fsprogs device-mapper util-linux
+( 1/51) Installing libeconf (0.8.3-r0)
+7  0%                                             8[0K( 2/51) Installing libblkid (2.42.3-r1)
+7  0%                                             8[0K7  1%                                             8[0K7  2% █                                           8[0K( 3/51) Installing lzo (2.10-r5)
+7  2% █                                           8[0K7  3% █                                           8[0K7  4% █                                           8[0K( 4/51) Installing eudev-libs (3.2.14-r6)
+7  4% █                                           8[0K7  5% ██                                          8[0K( 5/51) Installing libuuid (2.42.3-r1)
+7  5% ██                                          8[0K7  6% ██                                          8[0K( 6/51) Installing zstd-libs (1.5.7-r2)
+7  6% ██                                          8[0K7  7% ███                                         8[0K7  8% ███                                         8[0K7 10% ████                                        8[0K7 11% █████                                       8[0K( 7/51) Installing btrfs-progs (6.17.1-r1)
+7 11% █████                                       8[0K7 12% █████                                       8[0K7 14% ██████                                      8[0K7 15% ███████                                     8[0K7 17% ███████                                     8[0K7 19% ████████                                    8[0K7 20% █████████                                   8[0K7 22% █████████                                   8[0K7 23% ██████████                                  8[0K( 8/51) Installing btrfs-progs-openrc (6.17.1-r1)
+7 23% ██████████                                  8[0K( 9/51) Installing device-mapper-libs (2.03.35-r3)
+7 23% ██████████                                  8[0K7 24% ██████████                                  8[0K7 26% ███████████                                 8[0K(10/51) Installing device-mapper (2.03.35-r3)
+7 26% ███████████                                 8[0K7 27% ████████████                                8[0K(11/51) Installing libcom_err (1.47.4-r0)
+7 27% ████████████                                8[0K7 28% ████████████                                8[0K(12/51) Installing e2fsprogs-libs (1.47.4-r0)
+7 28% ████████████                                8[0K7 29% █████████████                               8[0K7 31% █████████████                               8[0K7 32% ██████████████                              8[0K(13/51) Installing e2fsprogs (1.47.4-r0)
+7 32% ██████████████                              8[0K7 33% ██████████████                              8[0K7 34% ███████████████                             8[0K7 35% ███████████████                             8[0K(14/51) Installing util-linux (2.42.3-r1)
+7 35% ███████████████                             8[0K7 36% ███████████████                             8[0K(15/51) Installing ncurses-terminfo-base (6.6_p20260516-r0)
+7 36% ███████████████                             8[0K7 36% ████████████████                            8[0K7 37% ████████████████                            8[0K(16/51) Installing libncursesw (6.6_p20260516-r0)
+7 37% ████████████████                            8[0K7 39% █████████████████                           8[0K(17/51) Installing dmesg (2.42.3-r1)
+7 39% █████████████████                           8[0K7 40% █████████████████                           8[0K7 41% ██████████████████                          8[0K(18/51) Installing setarch (2.42.3-r1)
+7 41% ██████████████████                          8[0K7 42% ██████████████████                          8[0K(19/51) Installing libfdisk (2.42.3-r1)
+7 42% ██████████████████                          8[0K7 44% ███████████████████                         8[0K(20/51) Installing libmount (2.42.3-r1)
+7 44% ███████████████████                         8[0K7 45% ███████████████████                         8[0K7 46% ████████████████████                        8[0K(21/51) Installing libsmartcols (2.42.3-r1)
+7 46% ████████████████████                        8[0K7 47% ████████████████████                        8[0K7 48% █████████████████████                       8[0K(22/51) Installing skalibs-libs (2.15.0.0-r0)
+7 48% █████████████████████                       8[0K7 49% █████████████████████                       8[0K7 50% ██████████████████████                      8[0K(23/51) Installing utmps-libs (0.1.3.3-r0)
+7 50% ██████████████████████                      8[0K7 51% ██████████████████████                      8[0K(24/51) Installing util-linux-misc (2.42.3-r1)
+7 51% ██████████████████████                      8[0K7 53% ███████████████████████                     8[0K7 55% ████████████████████████                    8[0K7 56% █████████████████████████                   8[0K7 58% █████████████████████████                   8[0K7 60% ██████████████████████████                  8[0K(25/51) Installing linux-pam (1.7.1-r2)
+7 60% ██████████████████████████                  8[0K7 61% ███████████████████████████                 8[0K7 63% ███████████████████████████                 8[0K7 64% ████████████████████████████                8[0K(26/51) Installing runuser (2.42.3-r1)
+7 64% ████████████████████████████                8[0K7 65% ████████████████████████████                8[0K(27/51) Installing mount (2.42.3-r1)
+7 65% ████████████████████████████                8[0K7 66% █████████████████████████████               8[0K(28/51) Installing losetup (2.42.3-r1)
+7 66% █████████████████████████████               8[0K7 67% █████████████████████████████               8[0K(29/51) Installing hexdump (2.42.3-r1)
+7 67% █████████████████████████████               8[0K7 68% ██████████████████████████████              8[0K(30/51) Installing uuidgen (2.42.3-r1)
+7 68% ██████████████████████████████              8[0K7 69% ██████████████████████████████              8[0K(31/51) Installing blkid (2.42.3-r1)
+7 69% ██████████████████████████████              8[0K7 70% ██████████████████████████████              8[0K(32/51) Installing sfdisk (2.42.3-r1)
+7 70% ██████████████████████████████              8[0K7 71% ███████████████████████████████             8[0K(33/51) Installing mcookie (2.42.3-r1)
+7 71% ███████████████████████████████             8[0K7 72% ███████████████████████████████             8[0K(34/51) Installing agetty (2.42.3-r1)
+7 72% ███████████████████████████████             8[0K7 73% ████████████████████████████████            8[0K(35/51) Installing agetty-openrc (0.63.2-r0)
+7 73% ████████████████████████████████            8[0K7 74% ████████████████████████████████            8[0K(36/51) Installing wipefs (2.42.3-r1)
+7 74% ████████████████████████████████            8[0K7 75% █████████████████████████████████           8[0K(37/51) Installing cfdisk (2.42.3-r1)
+7 75% █████████████████████████████████           8[0K7 76% █████████████████████████████████           8[0K(38/51) Installing umount (2.42.3-r1)
+7 76% █████████████████████████████████           8[0K7 77% ██████████████████████████████████          8[0K(39/51) Installing util-linux-openrc (2.42.3-r1)
+7 77% ██████████████████████████████████          8[0K7 78% ██████████████████████████████████          8[0K(40/51) Installing flock (2.42.3-r1)
+7 78% ██████████████████████████████████          8[0K7 79% ██████████████████████████████████          8[0K(41/51) Installing lsblk (2.42.3-r1)
+7 79% ██████████████████████████████████          8[0K7 80% ███████████████████████████████████         8[0K(42/51) Installing libcap-ng (0.8.5-r2)
+7 80% ███████████████████████████████████         8[0K7 81% ███████████████████████████████████         8[0K7 81% ████████████████████████████████████        8[0K(43/51) Installing setpriv (2.42.3-r1)
+7 81% ████████████████████████████████████        8[0K7 82% ████████████████████████████████████        8[0K(44/51) Installing lscpu (2.42.3-r1)
+7 82% ████████████████████████████████████        8[0K7 83% ████████████████████████████████████        8[0K7 84% █████████████████████████████████████       8[0K(45/51) Installing logger (2.42.3-r1)
+7 84% █████████████████████████████████████       8[0K7 85% █████████████████████████████████████       8[0K(46/51) Installing partx (2.42.3-r1)
+7 85% █████████████████████████████████████       8[0K7 86% █████████████████████████████████████       8[0K(47/51) Installing fstrim (2.42.3-r1)
+7 86% █████████████████████████████████████       8[0K7 87% ██████████████████████████████████████      8[0K(48/51) Installing findmnt (2.42.3-r1)
+7 87% ██████████████████████████████████████      8[0K7 88% ██████████████████████████████████████      8[0K(49/51) Installing inih (62-r0)
+7 88% ██████████████████████████████████████      8[0K7 89% ███████████████████████████████████████     8[0K(50/51) Installing userspace-rcu (0.15.3-r0)
+7 89% ███████████████████████████████████████     8[0K7 90% ███████████████████████████████████████     8[0K7 91% ████████████████████████████████████████    8[0K(51/51) Installing xfsprogs (7.0.1-r0)
+7 91% ████████████████████████████████████████    8[0K7 93% █████████████████████████████████████████   8[0K7 95% █████████████████████████████████████████   8[0K7 96% ██████████████████████████████████████████  8[0K7 98% ███████████████████████████████████████████ 8[0K7 99% ███████████████████████████████████████████ 8[0K7100% ████████████████████████████████████████████8[0KExecuting busybox-1.37.0-r31.trigger
+7[syncing disks...]8[0KOK: 21.4 MiB in 79 packages
+localhost:~# [6nroot
+-sh: root: not found
+localhost:~# [6n^C
+
+localhost:~# 
+localhost:~# [6n
+localhost:~# [6nroot
+-sh: root: not found
+localhost:~# [6napk add btrfs-progs xfsprogs e2fsprogs device-mapper util-linux
+7[syncing disks...]8[0KOK: 21.4 MiB in 79 packages
+localhost:~# [6ncat > /root/reproduce-790.sh <<'FS790EOF'
+> #!/bin/sh
+> # Author: Carter Schonwald
+> # Adapted workload from fstests generic/790; additional inode/type assertions.
+> # Runs only in the disposable RAM-root Alpine guest. Preserves the image.
+> set -eu
+> fstype=${1:?Specify btrfs, ext4, or xfs}
+> case "$fstype" in btrfs|ext4|xfs) ;; *) exit 2 ;; esac
+> test "$(uname -s)" = Linux
+> test -d /.modloop
+> image="/root/fs790-${fstype}.img"
+> mnt="/mnt/fs790-${fstype}"
+> map="fs790-${fstype}"
+> mapped="/dev/mapper/$map"
+> test ! -e "$image"
+> test ! -e "$mapped"
+> modprobe dm-flakey
+> truncate -s 536870912 "$image"
+> loop=$(losetup -f)
+> losetup "$loop" "$image"
+> echo "EXPERIMENT filesystem=$fstype kernel=$(uname -r)"
+> losetup "$loop"
+> # Ensure the formatter target is exactly our newly attached guest loop device.
+> test "$(cat /sys/block/${loop##*/}/loop/backing_file)" = "$image"
+> case "$fstype" in
+>   btrfs) mkfs.btrfs -f "$loop" ;;
+>   ext4) mkfs.ext4 -F "$loop" ;;
+>   xfs) mkfs.xfs -f "$loop" ;;
+> esac
+> dmsetup create "$map" --table "0 1048576 flakey $loop 0 180 0"
+> mkdir "$mnt"
+> mount "$mapped" "$mnt"
+> mkdir "$mnt/foo"
+> xfs_io -c syncfs "$mnt"
+> rmdir "$mnt/foo"
+> mkdir "$mnt/dir1" "$mnt/dir2"
+> touch "$mnt/foo"
+> ln "$mnt/foo" "$mnt/dir2/link"
+> xfs_io -c fsync "$mnt/dir2"
+> xfs_io -c fsync "$mnt"
+> # Match fstests' no-freeze write-drop transition and remount recovery.
+> dmsetup suspend --nolockfs "$map"
+> dmsetup load "$map" --table "0 1048576 flakey $loop 0 0 180 1 drop_writes"
+> dmsetup resume "$map"
+> umount "$mnt"
+> dmsetup suspend --nolockfs "$map"
+> dmsetup load "$map" --table "0 1048576 flakey $loop 0 180 0"
+> dmsetup resume "$map"
+> mount "$mapped" "$mnt"
+> ls -lniR "$mnt"
+> test -d "$mnt/dir1"
+> test -d "$mnt/dir2"
+> test -f "$mnt/foo"
+> test -f "$mnt/dir2/link"
+> test "$(stat -c '%d:%i' "$mnt/foo")" = "$(stat -c '%d:%i' "$mnt/dir2/link")"
+> test "$(stat -c '%h' "$mnt/foo")" -eq 2
+> stat -c 'RECOVERED device=%d inode=%i nlink=%h type=%F path=%n' \
+>   "$mnt/foo" "$mnt/dir2/link"
+> echo "PASS: $fstype recovered both directories and both names of the same inod
+e"
+> umount "$mnt"
+> dmsetup remove "$map"
+> losetup -d "$loop"
+> echo "PRESERVED: $image"
+> 
+> FS790EOF
+localhost:~# [6nsh -n /root/reproduce-790.sh
+localhost:~# [6necho $?
+0
+localhost:~# sha256sum /root/reproduce-790.sh
+c1f650c0885bcdd3ad04188e34d6b2f407f07a83cd286683d1de0d7812e39765  /root/reproduce-790.sh
+localhost:~# [6nsh /root/reproduce-790.sh btrfs > /root/result-btrfs.log 2>&1
+localhost:~# [6nprintf 'RESULT_STATUS=%s\n' $?; cat /root/result-btrfs.log
+RESULT_STATUS=127
+EXPERIMENT filesystem=btrfs kernel=6.18.60-0-virt
+/dev/loop1: [0024]:1152 (/root/fs790-btrfs.img)
+btrfs-progs v6.17.1
+WARNING: failed to open /dev/btrfs-control, skipping device registration: No such file or directory
+See https://btrfs.readthedocs.io for more information.
+
+Performing full device TRIM /dev/loop1 (512.00MiB) ...
+Label:              (null)
+UUID:               3de86d7a-d7c9-4d88-a622-addf509fe6be
+Node size:          16384
+Sector size:        4096	(CPU page size: 4096)
+Filesystem size:    512.00MiB
+Block group profiles:
+  Data:             single            8.00MiB
+  Metadata:         DUP              32.00MiB
+  System:           DUP               8.00MiB
+SSD detected:       yes
+Zoned device:       no
+Features:           extref, skinny-metadata, no-holes, free-space-tree
+Checksum:           crc32c
+Number of devices:  1
+Devices:
+   ID        SIZE  PATH      
+    1   512.00MiB  /dev/loop1
+
+/root/reproduce-790.sh: line 33: xfs_io: not found
+localhost:~# [6napk search -x 'xfsprogs*'; printf '---STATE---\n'; mount | grep fs7
+90 || true; dmsetup ls --tree || true; losetup -a | grep fs790 || true
+xfsprogs-7.0.1-r0
+xfsprogs-dev-7.0.1-r0
+xfsprogs-doc-7.0.1-r0
+xfsprogs-extra-7.0.1-r0
+xfsprogs-libs-7.0.1-r0
+---STATE---
+/dev/mapper/fs790-btrfs on /mnt/fs790-btrfs type btrfs (rw,relatime,ssd,discard=async,space_cache=v2,subvolid=5,subvol=/)
+fs790-btrfs (253:0)
+ └─ (7:1)
+/dev/loop/1: [0024]:1152 (/root/fs790-btrfs.img)
+localhost:~# [6npoweroff
+localhost:~# [6n * Caching service dependencies ... [ ok ]
+ * Stopping busybox syslog ... [ ok ]
+ * Unmounting loop devices
+ *   Remounting /.modloop read only ... [ ok ]
+ * Unmounting filesystems
+ *   Unmounting /mnt/fs790-btrfs ... [ ok ]
+ * Setting hardware clock using the system clock [UTC] ... [ ok ]
+ * Stopping busybox mdev ... [ ok ]
+ [ ok ]
+ * Terminating remaining processes ...[ 1012.711592] reboot: Power down
