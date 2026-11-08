@@ -115,3 +115,34 @@ the cache-hit path even when old mappings remain after the failed COW write.
 Next model extension: separate cache validity/residency, file extent mapping,
 and allocated device blocks. Distinguish cached read from eviction/refill and
 explicit rewrite; use runtime readback to check the composed abstraction.
+
+Cache extension, CacheAfterFailure.tla, checked 2026-11-08 16:36 NYC:
+Adds resident state and at most two successful buffered-read observations.
+Evict is enabled only when clean and not under writeback; Read refills from
+device-visible bytes if absent. This abstracts an existing mapped range after
+any mapping cleanup. It does NOT yet encode COW block allocation/publication,
+ordered-extent constraints on eviction, or a hardware/read failure model.
+Explicit full-range Write re-dirties data even when the supplied bytes match
+the cached bytes; this is not intended to model partial writes or mmap stores.
+
+SANY passed before TLC execution. TLC base config: 1474 generated, 657 distinct
+states, depth14, exit0. Type, recovery, pending-implies-resident, and absence
+of read regression before a failure all held in this bounded fragment.
+Refute config: expected exit1 for NoReadRegression, 264 generated/161 distinct,
+depth7. Witness: Write; Submit; Fail; Read(1); Evict; Read(0).
+There is no crash, second application write, or successful fsync in this trace.
+It isolates what loss of dirty state plus retained cache validity permits.
+
+Repair reachability config: expected exit1 for RepairNeverHappens,
+621 generated/338 distinct states, depth9. Witness:
+Write; Submit; Fail; Write; Submit; Complete; Sync(EIO); Sync(OK).
+At the last state cache=device=durable=1. The first Sync still reports the
+earlier failure even though the explicit rewrite has already completed.
+This exhibits reachability, not a guarantee that a rewrite always repairs
+the real filesystem. It also shows why success/failure returns alone cannot
+stand in for the storage state or provenance of the error.
+
+Run the CacheAfterFailure module from verification using the same SANY/TLC
+commands as above, substituting CacheAfterFailure.cfg,
+CacheAfterFailureRefute.cfg, or CacheAfterFailureRepair.cfg. TLC working
+state files are retained alongside the textual result record in Git.
