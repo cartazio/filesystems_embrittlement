@@ -4,6 +4,7 @@
 module Main where
 
 import qualified Ext4Fsync as E
+import qualified XfsFsync as X
 import FileWriteback
 
 run :: Bool -> E.Result -> E.Result -> Program E.Result -> ([String], E.Result)
@@ -41,6 +42,9 @@ main = do
   check "caller checks observer again" (run True (Left E.EIO) observed
     (expand range E.ext4SyncFile))
     (["needs", "submit", "observe", "observe"], Left E.EIO)
+  check "XFS returns after writeback error without another observer check"
+    (run True (Left E.EIO) observed (expandXfs range (X.xfsSyncFile False)))
+    (["needs", "submit", "observe"], Left E.EIO)
   check "resident mapping enters submission" (run True (Right ()) (Right ())
     (expandMappingQuery (writeAndWait range)))
     (["resident-pages", "submit", "wait", "observe"], Right ())

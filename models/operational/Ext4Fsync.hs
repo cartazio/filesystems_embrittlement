@@ -7,12 +7,10 @@
 -- Each Await suspends at a call or state query; its implementation is unresolved.
 -- Trace hooks, unlikely, and lock assertion are omitted. Assumes assertion holds.
 -- Calls may have effects even when their result is discarded by error precedence.
-module Ext4Fsync where
+module Ext4Fsync
+  ( module LinuxResult, Call (..), Step (..), ext4SyncFile, callName ) where
 
-data Errno = EIO | ENOSPC | EROFS | ENOMEM | OtherErrno Int
-  deriving (Eq, Show)
-
-type Result = Either Errno ()
+import LinuxResult
 
 data Call a where
   EmergencyState :: Call Result
@@ -27,12 +25,6 @@ data Call a where
 data Step where
   Returned :: Result -> Step
   Await :: Call a -> (a -> Step) -> Step
-
--- Preserve the earlier error while still allowing the later operation to run.
-firstError :: Result -> Result -> Result
-firstError earlier later = case earlier of
-  Left _ -> earlier
-  Right () -> later
 
 ext4SyncFile :: Step
 ext4SyncFile = Await EmergencyState $ \emergency ->

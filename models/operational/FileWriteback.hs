@@ -10,6 +10,7 @@ import Data.Int (Int64)
 import Data.Bits (shiftR)
 import Data.Word (Word32, Word64)
 import qualified Ext4Fsync as E
+import qualified XfsFsync as X
 import qualified Errseq as ES
 
 data Range = Range { start :: Int64, end :: Int64 } deriving (Eq, Show)
@@ -73,6 +74,7 @@ data Op a where
   ClearLegacyEIO :: Op ()
   ClearLegacyENOSPC :: Op ()
   Ext4Call :: E.Call a -> Op a
+  XfsCall :: X.Call a -> Op a
 
 -- Instantiate the same errseq component at either storage location. Its
 -- debugging return is discarded by mapping_set_error.
@@ -271,3 +273,10 @@ expand range (E.Await E.CheckAndAdvanceWritebackError resume) =
   Request ObserveError (expand range . resume)
 expand range (E.Await op resume) =
   Request (Ext4Call op) (expand range . resume)
+
+expandXfs :: Range -> X.Step -> Program E.Result
+expandXfs _ (X.Returned result) = Done result
+expandXfs range (X.Await X.WriteAndWaitRange resume) =
+  writeAndWait range `andThen` (expandXfs range . resume)
+expandXfs range (X.Await op resume) =
+  Request (XfsCall op) (expandXfs range . resume)

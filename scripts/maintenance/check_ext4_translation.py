@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["tree-sitter==0.26.0", "tree-sitter-c==0.24.2"]
 # ///
-"""Author: Carter Schonwald. Compile original C beside its Haskell transcription."""
+"""Author: Carter Schonwald. Compile original C beside ext4/XFS transcriptions."""
 
 import argparse
 import subprocess
@@ -26,28 +26,41 @@ def function_name(node: Node, source: bytes) -> str | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
+    parser.add_argument("--filesystem", choices=["ext4", "xfs"], default="ext4")
     args = parser.parse_args()
+    if args.filesystem == "ext4":
+        source_path, function, model_name = "fs/ext4/fsync.c", "ext4_sync_file", "Ext4"
+    else:
+        source_path, function, model_name = "fs/xfs/xfs_file.c", "xfs_file_fsync", "Xfs"
     project = Path(__file__).resolve().parents[2]
-    output = (project / ".generated" / "ext4-translation").resolve()
+    output = (project / ".generated" / (args.filesystem + "-translation")).resolve()
     output.relative_to(project)
     output.mkdir(parents=True, exist_ok=True)
     source = subprocess.check_output(
-        ["git", "-C", str(args.kernel), "show", REVISION + ":fs/ext4/fsync.c"])
-    tree = Parser(Language(tree_sitter_c.language())).parse(source)
+        ["git", "-C", str(args.kernel), "show", REVISION + ":" + source_path])
+    # STATIC is a kernel macro, not a C storage-class token. Normalize only
+    # the parse view with an equal-length replacement; emitted source bytes
+    # still come from the unmodified Git blob at the parser's exact offsets.
+    parse_source = source.replace(b"\nSTATIC ", b"\nstatic ")
+    tree = Parser(Language(tree_sitter_c.language())).parse(parse_source)
     candidates = [n for n in tree.root_node.named_children
                   if n.type == "function_definition"
-                  and function_name(n, source) == "ext4_sync_file"]
+                  and function_name(n, source) == function]
     if len(candidates) != 1 or candidates[0].has_error:
-        raise ValueError("Expected one error-free ext4_sync_file definition")
+        raise ValueError(
+            "Expected one error-free definition of " + function
+            + "; candidate count=" + str(len(candidates))
+            + "; error flags=" + str([n.has_error for n in candidates]))
     node = candidates[0]
-    prefix = f'#line {node.start_point.row + 1} "fs/ext4/fsync.c"\n'.encode()
-    (output / "ext4_sync_file.inc").write_bytes(
+    prefix = f'#line {node.start_point.row + 1} "{source_path}"\n'.encode()
+    (output / (function + ".inc")).write_bytes(
         prefix + source[node.start_byte:node.end_byte] + b"\n")
     model = project / "models" / "operational"
-    executable = output / "check-ext4.exe"
+    executable = output / ("check-" + args.filesystem + ".exe")
     subprocess.run(["ghc", "--make", "-Wall", "-Werror", "-O0",
                     "-outputdir", str(output), "-I" + str(output),
-                    "CheckExt4.hs", "Ext4Fsync.hs", "ext4_oracle.c",
+                    "Check" + model_name + ".hs", model_name + "Fsync.hs",
+                    args.filesystem + "_oracle.c",
                     "-o", str(executable)], cwd=model, check=True)
     subprocess.run([str(executable)], check=True)
 

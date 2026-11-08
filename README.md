@@ -10,6 +10,7 @@ Use the specifications to derive experiments and investigate improvements.
 | Folder | Contents |
 | --- | --- |
 | `models/writeback/` | Active TLA+ failure/retry and cache-read models with checker configurations |
+| `models/operational/` | Source-based Haskell component definitions, compositions, and C differential checks |
 | `models/flush/`, `coverage/`, `publication/`, `namespace/` | Earlier bounded models; namespace also contains the Lean lemma |
 | `notes/` | Source traces, findings, assumptions, and verification records |
 | `scripts/guest/` | QEMU launcher and Linux fault-injection probe |
@@ -42,6 +43,32 @@ The inspected Linux source revision is
 `fa4ad798f6f681031775266044ba1b0cf3c670bd`; do not conflate it with the guest build.
 
 ## Running models
+
+`models/operational/FileWriteback.hs` composes the ext4 and XFS caller
+definitions with the common write-and-wait path. Further expansions expose
+mapping page-count reads, error publication/observation through `Errseq`,
+successive folio batches, folio writeback-bit rechecks, and shared wait-queue
+registration/notification. The component graph is incomplete: submission,
+RCU batch lookup, filesystem log/transaction internals, object identity and
+weak-memory behavior still have unresolved boundaries. Check programs state
+their narrower assumptions; a passing witness is not full-kernel conformance.
+
+`XfsFsync.hs` transcribes `xfs_file_fsync`, keeping the shutdown query,
+truncation-flag mutation, optional log force, and data-target flush distinct.
+It expands through the same write-and-wait definition as ext4. Both callers
+share only the `LinuxResult` value representation, not filesystem semantics.
+Run the source-extraction differential check with:
+
+```powershell
+uv run scripts/maintenance/check_ext4_translation.py KERNEL_CHECKOUT --filesystem xfs
+```
+
+The runner's historical filename is retained; it supports both filesystems.
+Its parser view normalizes the kernel's `STATIC` macro without changing byte
+offsets; the C compiler receives the original extracted source bytes. The XFS
+check compares ordered helper calls, `datasync` forwarding, and results over
+supplied boundary-response combinations. It does not validate helper effects,
+response feasibility, or concurrency. Generated files stay in `.generated/`.
 
 `models/operational/Ext4Fsync.hs` transcribes the pinned source's
 `ext4_sync_file` caller control flow into typed, suspended call requests.
