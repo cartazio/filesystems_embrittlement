@@ -80,7 +80,15 @@ the pinned `lib/errseq.c`. It uses Word32 arithmetic, including counter wrap,
 and admits valid errno values 1..4095. It assumes serialized access to each
 cursor and sequentially consistent interleavings of the represented operations;
 it is not a Linux memory-model proof or a complete filesystem error model.
-Unlike the ext4 caller, it has not yet been differentially checked against C.
+Its operations have a differential check against the pinned C implementation:
+`uv run scripts/maintenance/check_errseq_translation.py KERNEL_CHECKOUT`.
+The harness keeps all `lib/errseq.c` implementation text, replaces its includes
+with controlled primitive definitions, and permits replacement of the shared
+word immediately before the first compare/exchange. The checked cases agree
+on shared word, cursor, and return for set/sample/check/advance, including
+unseen-error coalescing, failed compare/exchange, writer retry and counter wrap.
+This covers selected bit patterns and supplied interference, not all reachable
+concurrent executions or weak-memory effects. Generated files stay in scratch.
 
 From `models/operational/`, check with
 `ghc --make -Wall -Werror -fno-code Errseq.hs ExploreErrseq.hs`, then run
