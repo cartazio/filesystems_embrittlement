@@ -139,6 +139,8 @@ def main() -> None:
             mounted = True
             fd = os.open(mount / "payload", os.O_RDWR)
             read(fd, "read_after_clean_remount", offset)
+            if args.operation == "append":
+                read(fd, "prefix_after_failure_remount")
         if args.rewrite:
             try:
                 report("rewrite", written=os.pwrite(fd, b"B" * 4096, offset))
@@ -150,6 +152,17 @@ def main() -> None:
             except OSError as error:
                 report("rewrite_fadvise", errno=error.errno)
             read(fd, "read_rewrite_after_dontneed", offset)
+            if args.remount:
+                os.close(fd)
+                fd = -1
+                command("umount", str(mount))
+                mounted = False
+                command("mount", device, str(mount))
+                mounted = True
+                fd = os.open(mount / "payload", os.O_RDWR)
+                read(fd, "read_rewrite_after_clean_remount", offset)
+                if args.operation == "append":
+                    read(fd, "prefix_after_rewrite_remount")
         report("mounts", text=Path("/proc/mounts").read_text())
         command("dmesg")
     finally:

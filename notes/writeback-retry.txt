@@ -302,3 +302,22 @@ WritebackRetry has only one cursor and cannot express this experiment yet.
 Do not equate notification acknowledgement with byte recovery. Fresh opens
 before anybody observes the error, repeated errors/coalescing, and counter
 wrap remain separate untested cases.
+
+Recovery after remount, ext4 trial 2026-11-08:
+probe_writeback.py ext4 --operation append --remount --rewrite
+SHA256: 354e1249f070740cda3e326eca8b3d513cddd65812291272faeb76c99bdaaee4.
+Host/upload hashes matched; Ruff and Linux-target Pyright passed.
+Same Alpine 6.18.60 guest and device-wide error injection as above. Failed
+append reported EIO; retry after healing returned zero. First clean remount
+showed the original 4096-byte A prefix intact and 4096 zero bytes at the append
+offset, size8192. Rewriting retained application bytes B at offset4096 and
+fsync returning zero was followed by DONTNEED and a second clean remount:
+both reads recovered B, and the original A prefix remained intact. Exit zero,
+image detached and removed. XFS/Btrfs have not run this extended protocol.
+This checks application-supplied replacement bytes after the failure; it is
+not filesystem reconstruction of the lost bytes or a physical-crash test.
+
+Carter's interpretation correction: ext4 zero-filled extension and XFS/Btrfs
+EOF both represent failure to preserve the appended data. Their size difference
+describes the damage; it establishes no reliability winner. Syscall return zero
+must be kept distinct from evidence that the intended bytes were preserved.
