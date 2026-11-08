@@ -203,3 +203,31 @@ checked before claiming a complete crash semantics for this protocol.
 
 Sources: fs/btrfs/tree-log.c:3297-3601; fs/btrfs/disk-io.c:3835-4255;
 fs/btrfs/volumes.c:8090-8141; fs/btrfs/transaction.c:2570-2638.
+
+Btrfs normal-mount recovery selection, source inspection 2026-11-08
+Same revision. This follows the ordinary mount path, not userspace rescue tools
+or alternate recovery options, and is not a physical crash experiment.
+btrfs_get_bdev_and_sb reads superblock copy zero; btrfs_open_one_device records
+its generation. open_fs_devices selects latest_dev using a strict greater-than
+generation comparison among successfully opened devices. The list is sorted
+by device ID before opening. Equal generations do not replace the current
+candidate in that comparison; it does not compare log-root freshness.
+open_ctree invalidates the selected device's block cache, rereads copy zero,
+checks checksum type/checksum, and fails on those validation errors. This path
+does not search secondary mirrors for the newest valid superblock. Thus the
+existence of secondary copies cannot be modeled as automatic normal-mount
+fallback or as an implicit maximum over every persisted superblock copy.
+
+If the selected superblock has a nonzero log root and NOLOGREPLAY is not set,
+mount calls btrfs_replay_log. It reads that root with parent checks including
+TREE_LOG owner, recorded level and generation+1, then recovers the log trees.
+Failure to read or replay returns an error to mount. The function requires a
+writable device even when the filesystem mount is read-only; after replay a
+read-only mount calls btrfs_commit_super. Read-only mount and no-log-replay are
+therefore distinct operations in both the state machine and I/O work tally.
+
+Unresolved: reachability of divergent log roots at equal super generations
+under tolerated cross-device errors, and resulting replay outcomes. The strict
+generation comparison identifies a question, not proof of a data-loss bug.
+Sources: fs/btrfs/volumes.c:475-525,657-689,1260-1298,1317-1353;
+fs/btrfs/disk-io.c:2054-2103,3403-3450,3745-3753.
