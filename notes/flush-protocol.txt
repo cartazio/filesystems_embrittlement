@@ -115,3 +115,47 @@ and the filesystem callback can have effects beyond its returned errno.
 Sources: fs/ext4/fsync.c:96-176; fs/jbd2/journal.c:607-650;
 fs/jbd2/commit.c:114-177,282-327,764-915;
 fs/ext4/fast_commit.c:664-677,1318-1477,1567-1667.
+
+XFS persistence work graph, source inspection 2026-11-08
+Same pinned revision. Regular-file xfs_file_fsync waits for file data, returns
+early on that error or shutdown, then forces the inode log sequence if present.
+A log-force error returns immediately. Otherwise, if log_flushed remains zero,
+it flushes the inode's actual data target (which can differ from the main device).
+Unlike ext4's caller, it does not attempt this fallback flush after force error.
+
+The name log_flushed is not a complete description of device activity:
+xlog_force_lsn sets it in the ACTIVE case after forcing the matching iclog.
+WANT_SYNC adds NEED_FLUSH|NEED_FUA but leaves this output unchanged; other states
+can wait for already submitted work, also without setting it. Thus a successful
+log force with log_flushed=0 need not mean that no log I/O or waiting happened.
+Do not replace the caller's exact predicate with an informal 'nothing happened'.
+
+Checkpoint layout adds a dependency:
+- xlog_cil_set_ctx_write_state marks the start-record iclog NEED_FLUSH.
+- The commit iclog is marked NEED_FUA.
+- If start_lsn differs from commit_lsn, the CIL push waits on the most recent
+  older iclog when applicable, using ordered completions to cover older ones,
+  and marks the commit iclog NEED_FLUSH_LOG. This flush targets the log device;
+  it does not require another flush of data-only devices.
+Hence fitting a checkpoint in one iclog vs spanning several changes the graph,
+not just the byte total. Shared buffers, concurrent forces and log wrapping
+can add work; these observations do not establish a fixed command count.
+
+xlog_write_iclog translates these flags into PREFLUSH/FUA. For NEED_FLUSH,
+xlog_flush_data_caches checks separate data/realtime devices with write caches.
+If any need flushing, it submits their flushes and a log-device flush
+asynchronously, then joins all completions before log submission. The subsequent
+log bio omits a redundant preflush in that case. A flush error returns EIO from
+the helper and triggers SHUTDOWN_LOG_IO_ERROR in xlog_write_iclog.
+If no separate-device flush was issued, NEED_FLUSH or NEED_FLUSH_LOG instead adds
+PREFLUSH to the log bio; NEED_FUA independently adds FUA. A bio crossing the
+physical end of the circular log is split and chained, so an iclog is not always
+one bio, let alone one physical NVMe command.
+
+Timing consequence: concurrent device flushes form a join (approximately the
+latest completion plus host overhead), not serial addition. Checkpoint span,
+iclog phase, shared-device topology and fallback-flush predicates are required
+inputs before tallying persistence rounds. No hardware timing was measured.
+Sources: fs/xfs/xfs_file.c:83-128; fs/xfs/xfs_inode.c:2707-2727;
+fs/xfs/xfs_log.c:750-761,1552-1726,2968-3085;
+fs/xfs/xfs_log_cil.c:1034-1066,1538-1590.
