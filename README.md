@@ -58,6 +58,22 @@ Its targeted check preserves ENOSPC from the journal while still executing a
 flush returning EIO and a final error-cursor check returning EROFS. This is
 a control-flow/error-precedence check, not a measured kernel scenario.
 
+The caller transcription also has a differential check against the original C:
+
+```powershell
+uv run scripts/maintenance/check_ext4_translation.py C:/Users/carte/Documents/Codex/2026-11-08/given-the-recent-security-fuckup-of/linux
+```
+
+The runner extracts the unmodified `ext4_sync_file` body from the pinned Git
+blob, compiles it with controlled helper responses, and compares its ordered
+helper calls and return value with the Haskell interpretation. On 2026-11-08,
+all 25,000 supplied environments agreed: five representative return values
+(0, EIO, ENOSPC, EROFS, ENOMEM) at five boundaries, and three Boolean inputs.
+Trace hooks and the lock assertion are disabled; the assertion is assumed to
+hold. Calls, their effects, concurrency, and the feasibility of response
+combinations are not validated by this check. Generated C, binaries and object
+files go only to ignored `.generated/ext4-translation/`.
+
 Run SANY/TLC from the model's own directory so imports and module names resolve.
 For example, from `models/writeback/`, with the locally installed checker:
 
