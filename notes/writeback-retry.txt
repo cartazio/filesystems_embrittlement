@@ -237,3 +237,32 @@ not proof that a storage barrier has completed. Metadata serialization, journal
 or log publication, and device persistence are further transitions.
 Source patterns above support a mechanism for the guest observations. v6.18
 is upstream baseline evidence, not the exact Alpine6.18.60 patched source.
+
+Executable size fragment: models/writeback/FailedAppend.tla.
+One aligned append is scheduled to fail, with no subsequent application writes.
+Models live/recorded/durable sizes separately and permits recorded-size
+bookkeeping before or after completion. Publish is independent from Sync;
+successful retry publishes recorded size, not automatically live size.
+Unmount is a successful clean flush followed by loss of cache residency;
+Mount reconstructs live size from durable size. Reads distinguish B, Zero, EOF.
+
+RecordOnSubmit=TRUE abstracts the inspected ext4 buffer-head path.
+FALSE abstracts the failed-completion branches inspected in XFS and Btrfs.
+For FALSE, RecordSize is a no-op bookkeeping event in this scheduled-failure
+fragment; it does not model successful completion or assert that a successful
+write could never update recorded size. Unwritten extents and holes share Zero
+read semantics here but remain distinct implementation mechanisms to expand.
+This fragment excludes metadata failures, crashes, concurrency with other
+writes, partial writes, and later operations that can advance size. It is not
+a complete implementation spec and is not a way to infer all crash outcomes.
+
+Checks 2026-11-08 16:48 NYC, TLC2 2.19:
+SANY initially caught Append conflicting with Sequences.Append; renamed the
+action AppendWrite and required successful semantic analysis before TLC.
+Early config: 492 generated/254 distinct, depth12; structural invariants and
+RetryStabilizesSize pass. Late config: 322 generated/203 distinct, depth13;
+structural invariants pass. LateRefute config: expected hypothesis failure,
+63 generated/46 distinct, depth7. Counterexample has results<<EIO,OK>> with
+liveSize2, recordedSize1, durableSize1. The model's clean remount then reloads
+size1; Early reloads size2. These match the observed EOF-versus-zero distinction
+under this protocol. Generated checker files are ignored, not versioned.
