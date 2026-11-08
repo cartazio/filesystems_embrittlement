@@ -85,7 +85,34 @@ https://anil.recoil.org/papers/2015-sosp-sibylfs.pdf
 Ferrite: axiomatic/operational crash-consistency models and litmus tests.
 https://sandcat.cs.washington.edu/ferrite/
 
-Open questions
+Queue-count and ordering investigation (2026-11-08)
+- AGILE reports 128 queue pairs for Samsung 980 PRO:
+  https://zhuopingyang.com/pdf/SC25_AGILE.pdf
+- GoFS reports 16 queue pairs for its 2TB Samsung 990 PRO, obtained using
+  nvme-cli (footnote). This does not establish the hardware ceiling of Carter's
+  4TB device: the exact query and preceding queue allocation are unspecified.
+  https://www.ideals.illinois.edu/items/137036/bitstreams/447486/data.pdf
+- NVMe Base 2.0e section 5.27.1.5, Figure 328: Get Features Number of Queues
+  returns allocated SQ/CQ counts, encoded zero-based. Allocation is distinct
+  from queue creation and from an independently established hardware maximum.
+  https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-2.0e-2024.07.29-Ratified.pdf
+- Inspected pinned Linux core.c nvme_set_queue_count: request the desired count
+  with Set Features, decode the granted counts, cap usage to request and grant.
+- NVMe 1.3d section 6.8: Flush covers commands completed before its submission
+  for the specified namespace(s). Scope is not restricted to its submission
+  queue. For a non-overlapping successful Write, then successful Flush, the
+  sufficient ordering is Write completion before Flush submission. Merely
+  submitting Write before Flush does not establish that ordering.
+  https://nvmexpress.org/wp-content/uploads/NVM-Express-1_3d-2019.03.20-Ratified.pdf
+- Base 2.0c controller architecture permits command processing reordering both
+  within and across submission queues, except fused operations. A single queue
+  therefore does not supply a general persistence-order guarantee either.
+  https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-2.0c-2022.10.04-Ratified.pdf
+These are specification/source observations, not device power-loss tests or an
+adopted filesystem state machine. Cross-queue Flush ordering should be retained
+when choosing a device abstraction for a later model.
+
+Remaining questions
 - Standard Streams and FDP support have now been checked and are not advertised;
   this does not rule out every vendor-specific mechanism or advisory DSM hint.
 - Distinguish advertised guarantees, normative requirements, and implementation
