@@ -44,6 +44,16 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BioFlush.hs` connects ext4's device flush and XFS's file-data-target flush to
+the `blkdev_issue_flush`/`bio_await` wrapper: initialize an empty preflush BIO,
+initialize its completion, install private data/callback, set SYNC, submit,
+wait, then translate the final block status. Its explicit residual steps permit
+completion during submission as well as afterward. `CheckBioFlush.hs` composes
+the callers with this wrapper and the `BlockFlush` filter/policy, using supplied
+device-completion timing/status. It checks device selection and callback/wait
+ordering. Submission validation, real shared queues and physical persistence
+remain outside that witness. Typecheck before running it with `runghc`.
+
 `BlockFlush.hs` defines the early flush-BIO filter, per-request PREFLUSH/DATA/
 POSTFLUSH selection and phase completion behavior from the pinned block layer.
 It distinguishes immediate completion, direct data dispatch, data followed by

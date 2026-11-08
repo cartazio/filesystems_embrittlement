@@ -12,6 +12,7 @@ import Data.Word (Word32, Word64)
 import qualified Ext4Fsync as E
 import qualified XfsFsync as X
 import qualified Errseq as ES
+import qualified BlockFlush as B
 
 data Range = Range { start :: Int64, end :: Int64 } deriving (Eq, Show)
 
@@ -22,6 +23,9 @@ newtype CheckpointSequence = CheckpointSequence Word64 deriving (Eq, Ord, Show)
 newtype LogSequence = LogSequence Word64 deriving (Eq, Ord, Show)
 newtype Iclog = Iclog Word64 deriving (Eq, Ord, Show)
 newtype CilContext = CilContext Word64 deriving (Eq, Ord, Show)
+newtype Device = Device Word64 deriving (Eq, Ord, Show)
+newtype Bio = Bio Word64 deriving (Eq, Ord, Show)
+newtype Completion = Completion Word64 deriving (Eq, Ord, Show)
 data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
   deriving (Eq, Ord, Show)
 
@@ -109,6 +113,17 @@ data Op a where
   ForceIclog :: Iclog -> Op E.Result
   SetIclogFlushFua :: Iclog -> Op ()
   WaitIclogForceAndUnlock :: Iclog -> Op ()
+  Ext4FilesystemDevice :: Op Device
+  XfsFileDataDevice :: Op Device
+  -- Stack-local bio_init: WRITE|PREFLUSH, no data, initial status OK.
+  InitializeFlushBio :: Device -> Op Bio
+  InitializeBioCompletion :: Bio -> Op Completion
+  SetBioPrivateCompletion :: Bio -> Completion -> Op ()
+  SetBioWaitCallback :: Bio -> Op ()
+  SetBioSynchronous :: Bio -> Op ()
+  SubmitBio :: Bio -> Op ()
+  WaitBioCompletion :: Completion -> Op ()
+  ReadBioStatus :: Bio -> Op B.Status
 
 -- Instantiate the same errseq component at either storage location. Its
 -- debugging return is discarded by mapping_set_error.

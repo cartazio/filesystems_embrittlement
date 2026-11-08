@@ -8,6 +8,7 @@ module BlockFlush where
 import Data.List (find)
 import qualified Data.Set as S
 import Data.Word (Word8)
+import LinuxResult
 
 data Flags = Flags { preflush :: Bool, fua :: Bool, synchronous :: Bool }
   deriving (Eq, Ord, Show)
@@ -15,6 +16,35 @@ data Features = Features { writeCache :: Bool, nativeFua :: Bool }
   deriving (Eq, Ord, Show)
 data Phase = Preflush | DataWrite | Postflush deriving (Eq, Ord, Show)
 newtype Status = Status Word8 deriving (Eq, Ord, Show)
+
+-- blk-core.c blk_errors uses DESIGNATED status indices, not table order.
+-- Numeric errno values here use the inspected asm-generic/x86 ABI. Index 18
+-- is an unassigned, zero-initialized slot in this revision, so it maps to 0;
+-- this is not a claim that a driver may legitimately return that status.
+-- Out-of-range statuses warn and return EIO in C; diagnostics are omitted.
+statusResult :: Status -> Result
+statusResult (Status status) = case status of
+  0 -> Right ()
+  1 -> Left (OtherErrno 95)
+  2 -> Left (OtherErrno 110)
+  3 -> Left ENOSPC
+  4 -> Left (OtherErrno 67)
+  5 -> Left (OtherErrno 121)
+  6 -> Left (OtherErrno 52)
+  7 -> Left (OtherErrno 61)
+  8 -> Left (OtherErrno 84)
+  9 -> Left ENOMEM
+  10 -> Left EIO
+  11 -> Left (OtherErrno 78)
+  12 -> Left (OtherErrno 11)
+  13 -> Left (OtherErrno 16)
+  14 -> Left (OtherErrno 109)
+  15 -> Left (OtherErrno 75)
+  16 -> Left (OtherErrno 19)
+  17 -> Left (OtherErrno 62)
+  18 -> Right ()
+  19 -> Left (OtherErrno 22)
+  _ -> Left EIO
 
 -- This filter is reached only after earlier submission validation succeeds,
 -- for a WRITE or ZONE_APPEND bio. An actual REQ_OP_FLUSH bio is rejected
