@@ -28,6 +28,12 @@ ONCS: 990 PRO=0x55; 980 PRO=0x57. Both advertise Compare and Dataset Management;
 neither advertises Write Zeroes, reservations, Verify or Copy. The 980 additionally
 advertises Write Uncorrectable. Both advertise volatile write cache presence.
 Firmware: 990 PRO 8B2QJXD7; 980 PRO 5B2QGXA7.
+Both have OACS=0x17 (Directives bit 5 clear) and CTRATT=0x10 (FDP bit 19
+clear). Neither advertises the Streams Directive interface or Flexible Data
+Placement. FDP bit definition checked against linux-nvme/libnvme types.h and
+UNH-IOL NVMe conformance suite test 9.1:
+https://github.com/linux-nvme/libnvme/blob/master/src/nvme/types.h
+https://www.iol.unh.edu/sites/default/files/testsuites/nvme/v24/UNH-IOL_NVM_Command_Set_Conformance_v24.0_2025.08.01.pdf
 Thus the AWUPF restriction does not suppress a larger advertised power-failure
 atomic unit on either of these drives. Fused Compare-and-Write is not advertised.
 
@@ -80,7 +86,8 @@ Ferrite: axiomatic/operational crash-consistency models and litmus tests.
 https://sandcat.cs.washington.edu/ferrite/
 
 Open questions
-- Determine placement/lifetime capabilities beyond the decoded Identify fields.
+- Standard Streams and FDP support have now been checked and are not advertised;
+  this does not rule out every vendor-specific mechanism or advisory DSM hint.
 - Distinguish advertised guarantees, normative requirements, and implementation
   behavior under failure; none establishes the others automatically.
 - Trace filesystem and stacked-device propagation of atomic-write requirements.
