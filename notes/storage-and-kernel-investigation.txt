@@ -223,3 +223,45 @@ Open research questions
   with Carter before committing to a formal model.
 - Include writeback failure and error-observation state; clean cache pages and a
   subsequent successful fsync do not by themselves prove prior writes persisted.
+
+Hardware work tally, pinned-source follow-up 2026-11-08
+For n ordinary 4KiB writes using host-memory NVMe queues and one aligned
+single-segment payload per command, separate logical work from elapsed time:
+- nvme_sq_copy_cmd copies a 64-byte nvme_command per command into the SQ.
+- nvme_pci_setup_data_simple calls dma_map_bvec; in its PRP path a payload
+  contained in the first controller page uses PRP1 with PRP2=0, no PRP list.
+  DMA mapping does not by itself imply a payload copy. IOMMU, bounce buffers,
+  cache coherence and platform configuration must be resolved separately.
+- Completion objects are 16 bytes. nvme_poll_cq checks the phase, invokes
+  dma_rmb per consumed completion, processes it, and rings the CQ once per
+  nonempty drain. Empty polling attempts and interrupt overhead are extra.
+- Submission doorbells are batched by nvme_write_sq_db/commit_rqs; do not
+  assign one doorbell or one interrupt to every command without checking mode.
+Thus logical object volumes include 4096*n payload bytes, 64*n SQ bytes,
+16*n CQ bytes and 4*(submission-publications + nonempty-CQ-drains) MMIO
+doorbell bytes when DBBUF is absent. These are NOT total PCIe wire bytes:
+read requests/completions, TLP overhead, descriptor fetch granularity, routing,
+interrupt messages, retransmissions and batching remain separate.
+
+Both stored Identify captures have OACS=0x17; bit8 is clear. Kernel
+include/linux/nvme.h defines NVME_CTRL_OACS_DBBUF_SUPP as 1<<8, and
+drivers/nvme/host/pci.c:464 gates DBBUF allocation on it. Therefore these
+advertisements select the ordinary MMIO-doorbell path in this driver, rather
+than the optional DBBUF path containing wmb(), doorbell-memory store, mb(),
+event-index load and conditional MMIO. This is a source/capability inference,
+not a trace of Windows stornvme or an actual native-Linux run on these drives.
+
+arch/x86/include/asm/barrier.h defines __dma_rmb and __dma_wmb as compiler
+barrier(); do not charge an lfence/sfence for those sites. Its x86-64 ordinary
+__mb/__rmb/__wmb definitions use mfence/lfence/sfence. arch/x86/include/asm/io.h
+defines writel as a 32-bit memory-mapped store with a compiler memory clobber.
+These source distinctions affect the tally; none assigns a constant hardware
+latency or guarantees immediate device receipt of a posted MMIO write.
+
+PCIe4 x4 serialization bound, assuming that negotiated configuration:
+16e9 transfers/s * 4 lanes * (128/130) / 8 = 7.876923e9 bytes/s per direction;
+4096 bytes / that rate = 520ns. Kernel drivers/pci/pci.h uses the same encoding
+factor. Samsung 990 PRO datasheet specifies PCIe4 x4 capability, not proof of
+this machine's negotiated link. Bound excludes packets, turnarounds, queueing,
+controller work, FTL metadata and NAND persistence. Source/queue memory and
+flash are distinct state domains; a CPU barrier is not a device-cache flush.
