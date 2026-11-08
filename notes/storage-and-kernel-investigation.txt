@@ -286,3 +286,30 @@ invent their negotiated rates or claim measured contention. The longer
 reported path gives additional bridge/topology dependencies for the cost model;
 endpoint x4 bandwidth alone cannot describe the entire path to host memory.
 No Windows driver timings or physical SSD latency benchmark was run here.
+
+DMA mapping work and deferred invalidation, source inspection 2026-11-08
+Pinned Linux fa4ad798f6f681031775266044ba1b0cf3c670bd, not a runtime trace:
+- NVMe's one-segment setup calls dma_map_bvec. kernel/dma/mapping.c dispatches
+  dma_map_phys between direct, iommu-dma and other dma_map_ops backends.
+- kernel/dma/direct.c dma_direct_map_phys translates the physical address and
+  checks reachability. On the coherent, reachable, non-bounced path it does not
+  invoke arch_sync_dma_for_device or copy the payload. Forced bounce, insufficient
+  addressing, and allocation-related bounce conditions select other paths.
+- drivers/iommu/dma-iommu.c iommu_dma_map_phys can also bounce selected unaligned
+  buffers. Its __iommu_dma_map aligns the range, allocates an IOVA, then calls
+  iommu_map; failures return DMA_MAPPING_ERROR and unwind allocation.
+- __iommu_dma_unmap gathers invalidations while removing mappings. It calls
+  iommu_iotlb_sync immediately only when the gather is not queued; the queued
+  case hands reclamation to iommu_dma_free_iova. Therefore do not charge one
+  immediate hardware invalidation wait to every unmap without resolving domain
+  configuration. Nor equate removal of a software mapping with immediate reuse
+  of its IOVA. Backend page-table writes, invalidation commands, and reclamation
+  must be traced separately before assigning their exact costs.
+- DMA coherence avoids explicit architecture cache-maintenance calls on these
+  paths; it does not establish zero coherence/interconnect traffic. Likewise
+  x86 dma_rmb compiling to a compiler barrier removes a fence instruction, not
+  the completion-entry ordering requirement or the cost of observing its data.
+These branches add state to a mechanistic cost model: mapping backend, coherence,
+bounce eligibility, IOVA allocation state, and immediate/deferred invalidation.
+The machine's actual native-Linux IOMMU mode has not been measured. Windows PnP
+topology and a virtual guest do not establish that mode.
