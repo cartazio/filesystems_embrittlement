@@ -265,3 +265,24 @@ factor. Samsung 990 PRO datasheet specifies PCIe4 x4 capability, not proof of
 this machine's negotiated link. Bound excludes packets, turnarounds, queueing,
 controller work, FTL metadata and NAND persistence. Source/queue memory and
 flash are distinct state domains; a CPU barrier is not a device-cache flush.
+
+Native Windows PCI topology observation, 2026-11-08
+Get-PnpDeviceProperty reports CurrentLinkSpeed=4 and CurrentLinkWidth=4 for
+both Samsung PCI NVMe endpoints (also MaxLinkSpeed=4/MaxLinkWidth=4). Microsoft
+PCI_EXPRESS_LINK_STATUS_REGISTER documents speed code4 as 16GT/s and width4
+as four lanes. Thus the earlier PCIe4 x4 serialization assumption is now
+supported for the endpoint links at observation time, not just by product specs.
+https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/ns-ntddk-_pci_express_link_status_register
+
+Disk-to-controller identity was checked through each DiskDrive PnP Parent:
+990 PRO 4TB -> VEN_144D DEV_A80C, bus1/device0/function0;
+980 PRO 2TB -> VEN_144D DEV_A80A, bus4/device0/function0.
+Following reported parent links gives:
+990: ACPI PCI root -> AMD1483 at 0:1.1 -> Samsung A80C at 1:0.0.
+980: ACPI PCI root -> AMD1483 at 0:1.2 -> AMD57AD at 2:0.0
+     -> AMD57A3 at 3:1.0 -> Samsung A80A at 4:0.0.
+The bridge property queries did not expose CurrentLinkSpeed/Width. Do not
+invent their negotiated rates or claim measured contention. The longer
+reported path gives additional bridge/topology dependencies for the cost model;
+endpoint x4 bandwidth alone cannot describe the entire path to host memory.
+No Windows driver timings or physical SSD latency benchmark was run here.
