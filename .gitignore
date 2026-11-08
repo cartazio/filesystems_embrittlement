@@ -1,0 +1,7 @@
+# Recreate these from the versioned source and configuration.
+.generated/
+**/states/
+**/__pycache__/
+.ruff_cache/
+.pytest_cache/
+*.sublime-workspace

@@ -1,0 +1,62 @@
+# Filesystems embrittlement
+Author: Carter Schonwald
+
+Descriptive formal specifications of actual Btrfs, ext4, and XFS behavior:
+normal operations, failures, retries, cache state, persistence, and recovery.
+Use the specifications to derive experiments and investigate improvements.
+
+## Working material
+
+| Folder | Contents |
+| --- | --- |
+| `models/writeback/` | Active TLA+ failure/retry and cache-read models with checker configurations |
+| `models/flush/`, `coverage/`, `publication/`, `namespace/` | Earlier bounded models; namespace also contains the Lean lemma |
+| `notes/` | Source traces, findings, assumptions, and verification records |
+| `scripts/guest/` | QEMU launcher and Linux fault-injection probe |
+| `scripts/windows/` | Host virtualization setup and NVMe query experiment |
+| `evidence/nvme/` | Device Identify captures |
+| `archive/` | Earlier experiment and historical checkpoint, clearly separated from current work |
+
+Start with [writeback/retry findings](notes/writeback-retry.txt) and
+[storage/kernel investigation](notes/storage-and-kernel-investigation.txt).
+
+## Current experimental result
+
+The first completed probe on Alpine Linux **6.18.60-0-virt** observed the same
+sequence on ext4, XFS, and Btrfs: failed-write `fsync` returned EIO; after
+healing the device, `fsync` returned zero; buffered read returned the new
+4096-byte payload; after `POSIX_FADV_DONTNEED`, read returned the old payload.
+Each used a fresh 512 MiB image and dm-flakey `error_writes`; all three exited
+zero and detached their mounts/maps/loops. These are one run per filesystem,
+not a power-loss test or an exhaustive comparison. Reproduce with
+`scripts/guest/probe_writeback.py` inside the disposable Linux guest.
+
+The inspected Linux source revision is
+`fa4ad798f6f681031775266044ba1b0cf3c670bd`; do not conflate it with the guest build.
+
+## Running models
+
+Run SANY/TLC from the model's own directory so imports and module names resolve.
+For example, from `models/writeback/`, with the locally installed checker:
+
+```powershell
+java -cp C:/Users/carte/Downloads/tla2tools-1.7.4.jar tla2sany.SANY CacheAfterFailure.tla
+java -XX:+UseParallelGC -cp C:/Users/carte/Downloads/tla2tools-1.7.4.jar tlc2.TLC -metadir ../../.generated/writeback -workers 1 -config CacheAfterFailure.cfg CacheAfterFailure.tla
+```
+
+The `Refute` configurations intentionally search for counterexamples;
+`CacheAfterFailureRepair.cfg` searches for a reachable repair trace by refuting
+its absence. An invariant violation in those runs is the requested witness.
+
+## Artifact policy
+
+Version source, configurations, substantive findings, and machine-specific
+input captures. Do not retain outputs reproducible by deterministic or
+stochastic reruns: checker working files, checker/guest logs, caches, or
+duplicate source/output ZIPs. Put generated scratch in
+`.generated/`; it is ignored. Historical versions remain in Git.
+
+External Linux/xfstests clones and QEMU/kernel tooling remain under
+`C:/Users/carte/Documents/Codex/2026-11-08/given-the-recent-security-fuckup-of`.
+The guest launcher requires that dependency root explicitly. Historical notes
+and the archived checkpoint may mention the former `verification/` layout.
