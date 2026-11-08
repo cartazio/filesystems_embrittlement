@@ -76,3 +76,42 @@ Observed checks, 2026-11-08 16:33 NYC, TLC2 2.19, Java21.0.13:
   Sync: results=<<EIO,OK>>; cache=1, device=durable=0.
   Search stopped with 35 generated /31 distinct states, depth6.
 This is a checker witness for the extracted model, not a kernel execution.
+
+Btrfs historical/current distinction, subsequently verified in local Git:
+Commit b595d25996329427b2c09d4b90395a165fb3ef8e (Josef Bacik,
+2023-09-08, committed 2023-09-13), "btrfs: don't clear uptodate on write
+errors", removes the clear-uptodate operation from data write completion
+and additional write-error paths. Local tag containment includes v6.6-rc3
+and v6.6. The commit requests stable consideration for 6.1+, but that request
+does not prove which stable releases contain a backport.
+
+The commit explains a generic/648 subpage deadlock: byte ranges can be
+disjoint yet overlap a page; clearing page uptodate forced a read path which
+waited on ordered writeback while holding the same page lock writeback needed.
+The diff, not merely the message, establishes that the invalidation was removed.
+The current end_bbio_data_write comment still mentions clearing uptodate;
+the implementation and historical diff supersede that comment as evidence.
+
+Current btrfs_finish_one_ordered sees ORDERED_IOERR before joining a
+transaction or installing the new file extent. The error exit drops the new
+extent maps, releases reserved COW space as applicable, records the error, and
+removes the ordered extent. It does not invalidate cached file contents there.
+For an isolated COW overwrite of an already durable extent, this path does
+not replace the old file-extent item with the failed new allocation.
+This statement excludes metadata failures after partial successful completion,
+NOCOW, append-size effects, concurrent modifications and recovery publication.
+
+btrfs_finish_ordered_extent sets BTRFS_INODE_COW_WRITE_ERROR on failed non-NOCOW
+I/O. btrfs_sync_file checks that flag after waiting on buffered writeback and,
+when proceeding past its earlier error return, waits for ordered cleanup
+before logging. This protects logging from temporary maps to failed extents;
+it is not a rewrite of failed data. One failed fsync may return before the
+flag-handling branch; a subsequent call still has that cleanup dependency.
+
+Current btrfs_file_read_iter checks shutdown then sends buffered reads through
+filemap_read. mm/filemap.c filemap_get_pages/filemap_update_page consult
+uptodate state before issuing reads. Thus the removal of clear-uptodate changes
+the cache-hit path even when old mappings remain after the failed COW write.
+Next model extension: separate cache validity/residency, file extent mapping,
+and allocated device blocks. Distinguish cached read from eviction/refill and
+explicit rewrite; use runtime readback to check the composed abstraction.
