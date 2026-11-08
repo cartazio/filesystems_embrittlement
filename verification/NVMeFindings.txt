@@ -188,7 +188,32 @@ xfstests checkout: 22348afe338c0f6d540c0d7ef0db749eaa51b218.
   events before reuse. https://sandcat.cs.washington.edu/ferrite/ferrite-asplos16.pdf
 No tests in this section were executed. These are source/coverage observations.
 
-Outstanding investigation
+Error observer identity (source inspected, not runtime-tested)
+- fs/open.c:948 initializes each new struct file's f_wb_err from the mapping.
+  fs/file.c:1631 dup installs the same struct file under another descriptor.
+  mm/filemap.c:732 checks/advances f_wb_err under the file's lock. Dup aliases
+  therefore share a cursor; separate opens have separate cursors.
+- lib/errseq.c errseq_sample returns zero for an unseen error, so a new open
+  can observe it. After check_and_advance marks it seen, a new sampler starts
+  at the current value and does not report that old error. Existing independent
+  cursors are not consumed by another cursor advancing.
+- lib/tests/errseq_kunit.c explicitly asserts unseen/seen sampling, independent
+  cursors, repeat error reporting, and error overwriting. Tests are sequential;
+  the file explicitly excludes concurrent-update verification. Not run here.
+- errseq is lossy: repeated unseen errors can coalesce; a later errno replaces
+  an earlier one. It does not enumerate failed writes or identify byte ranges.
+- The 2021 extended Rebello et al. paper reports historical Btrfs append failure
+  leaving the open-description offset advanced while filesystem state reverts;
+  subsequent writes can leave a hole. It separately varies application restart
+  and page-cache eviction. These are not measurements of the current kernel.
+  https://dassl-uiuc.github.io/pdfs/papers/cuttlefs-tos.pdf sections 3.3.3 and 4.
+- Official POSIX 2024 fsync page could not be fetched (HTTP 403). Accessible
+  POSIX 2017 reproduction and Linux fsync(2) text do not specify a complete
+  failed-write retry protocol. Do not attribute the older text to POSIX 2024.
+  https://www.man7.org/linux/man-pages/man3/fsync.3p.html
+  https://man7.org/linux/man-pages/man2/fsync.2.html
+
+Open research questions
 - Standard Streams and FDP support have now been checked and are not advertised;
   this does not rule out every vendor-specific mechanism or advisory DSM hint.
 - Distinguish advertised guarantees, normative requirements, and implementation
