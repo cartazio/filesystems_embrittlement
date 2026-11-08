@@ -264,3 +264,25 @@ Discriminating experiment requirements:
    guest reset, so capture/replay must be explicitly implemented first.
 Hypothesis only: successful fsync plus stale selected log root is reachable.
 No runtime witness, crash result, or data-loss finding is claimed here.
+
+Injector preflight correction, 2026-11-08
+A sector-local dm-flakey error_writes segment DOES NOT satisfy step 2 above.
+At pinned HEAD, dm.c __send_empty_flush builds REQ_OP_WRITE|REQ_PREFLUSH|REQ_SYNC
+with zero payload, and sends it through each target when flush_bypasses_map is
+false. Flakey registers num_flush_bios=1 and does not advertise that bypass.
+Its flakey_map rejects write-direction bios under ERROR_WRITES regardless of
+bio_has_data: that predicate controls corruption state, not error injection.
+Therefore an empty filesystem flush also fails through the flakey segment,
+even though its address range covers only the primary superblock. This would
+exercise chunk-level flush tolerance as well as superblock write tolerance.
+The corresponding upstream v6.18 functions were inspected and have the same
+relevant branches; the guest's Alpine 6.18.60 patchset is not independently
+verified by that comparison. Existing live guest socket answered uname with
+6.18.60-0-virt; no injector or filesystem experiment was run in this preflight.
+
+The experiment needs an injector that discriminates the command operation:
+pass FLUSH and READ, fail only WRITE overlapping the selected byte range,
+preserve FUA handling and record the injected completions. A userspace block
+server could implement that, but no such server has yet been selected or
+validated. Do not substitute corruption/drop-writes: those change the error
+reported to the filesystem and would test a different failure model.
