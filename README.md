@@ -43,6 +43,21 @@ The inspected Linux source revision is
 
 ## Running models
 
+`models/operational/Ext4Fsync.hs` transcribes the pinned source's
+`ext4_sync_file` caller control flow into typed, suspended call requests.
+It leaves writeback, journal, flush and error-cursor implementations unresolved;
+it does not claim a complete filesystem semantics. Each request can later be
+interpreted by a stateful subsystem, preserving effects even when an earlier
+error takes precedence in the syscall return value.
+
+From `models/operational/`, check with
+`ghc --make -Wall -Werror -fno-code ExploreExt4.hs Ext4Fsync.hs`, then run
+`runghc ExploreExt4.hs`. Checked with GHC 9.14.1. The explorer enumerates 329
+supplied boundary-outcome executions, not proven-feasible kernel traces.
+Its targeted check preserves ENOSPC from the journal while still executing a
+flush returning EIO and a final error-cursor check returning EROFS. This is
+a control-flow/error-precedence check, not a measured kernel scenario.
+
 Run SANY/TLC from the model's own directory so imports and module names resolve.
 For example, from `models/writeback/`, with the locally installed checker:
 
