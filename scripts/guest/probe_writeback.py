@@ -50,6 +50,7 @@ def main() -> None:
     parser.add_argument("--operation", choices=["overwrite", "append"], default="overwrite")
     parser.add_argument("--rewrite", action="store_true")
     parser.add_argument("--remount", action="store_true")
+    parser.add_argument("--observers", action="store_true")
     parser.add_argument("--keep-image", action="store_true")
     args = parser.parse_args()
     offset = 4096 if args.operation == "append" else 0
@@ -65,12 +66,13 @@ def main() -> None:
     mount.mkdir()
     report("environment", kernel=platform.release(), filesystem=args.filesystem,
            directory=str(directory), operation=args.operation, rewrite=args.rewrite,
-           remount=args.remount)
+           remount=args.remount, observers=args.observers)
     loop = command("losetup", "--find", "--show", str(image))
     mapped = False
     mounted = False
     faulty = False
     fd = -1
+    observers: list[int] = []
 
     def table(fail: bool) -> None:
         command("dmsetup", "suspend", "--nolockfs", name)
@@ -97,6 +99,8 @@ def main() -> None:
             os.close(directory_fd)
         command("sync")
         read(fd, "baseline")
+        if args.observers:
+            observers = [os.dup(fd), os.open(mount / "payload", os.O_RDWR)]
         faulty = True
         table(True)
         try:
@@ -106,6 +110,18 @@ def main() -> None:
         sync(fd, "fsync_fault_active")
         table(False)
         faulty = False
+        if args.observers:
+            sync(observers[0], "fsync_dup_after_original_error")
+            sync(observers[1], "fsync_independent_after_original_error")
+            sync(observers[1], "fsync_independent_retry")
+            reopened = os.open(mount / "payload", os.O_RDWR)
+            try:
+                sync(reopened, "fsync_new_open_after_observed_error")
+            finally:
+                os.close(reopened)
+            for observer in observers:
+                os.close(observer)
+            observers.clear()
         sync(fd, "fsync_after_heal")
         read(fd, "cached_read", offset)
         try:
@@ -139,6 +155,8 @@ def main() -> None:
     finally:
         if faulty:
             table(False)
+        for observer in observers:
+            os.close(observer)
         if fd >= 0:
             os.close(fd)
         if mounted:

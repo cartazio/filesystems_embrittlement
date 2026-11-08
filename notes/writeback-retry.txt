@@ -266,3 +266,39 @@ structural invariants pass. LateRefute config: expected hypothesis failure,
 liveSize2, recordedSize1, durableSize1. The model's clean remount then reloads
 size1; Early reloads size2. These match the observed EOF-versus-zero distinction
 under this protocol. Generated checker files are ignored, not versioned.
+
+Open-description observers, guest experiment 2026-11-08:
+Run scripts/guest/probe_writeback.py FS --observers for each of ext4/xfs/btrfs.
+Probe SHA256: 300eee0c82d4ac25ae485696ea40ff213d3a8d814a490e59b485d0ca6ecbe573.
+Host and uploaded guest hashes matched; Ruff and Linux-target Pyright passed.
+One fresh image per filesystem, Alpine 6.18.60-0-virt, default mkfs/mount,
+4096-byte overwrite. Duplicate and independent open established before fault.
+All three produced the same ordered observations:
+  original fsync with fault active: EIO;
+  heal device, then fsync duplicate: success;
+  fsync independent pre-existing open: EIO;
+  repeat independent fsync: success;
+  newly open file after these observations, fsync: success;
+  original fsync again: success;
+  cached read: B; after DONTNEED: A.
+All runs exited zero and removed their detached images. Rerunnable transcripts
+are not research artifacts. This establishes the result for this schedule,
+not all races or repeated-error histories. The device-wide injection can fail
+metadata writes too; it does not isolate data errors by construction.
+
+Source cross-check: lib/errseq.c at pinned HEAD (read via git show because
+lib/ is outside the sparse checkout) returns the current sample for a seen
+error, zero for an unseen error. check_and_advance updates the caller cursor
+and marks the shared value seen. fs/open.c initializes f_wb_err by sampling
+the mapping. This fits the measured distinction: dup shares an open file
+description; independent opens carry separate observation cursors. Observing
+an error through one existing description does not consume another existing
+description's notification, but a later open can start after that error.
+The observed successful fsync calls did not repair the failed overwrite.
+
+Model extension required: represent descriptors -> open descriptions -> inode,
+with error cursor per open description and error state per mapping. Existing
+WritebackRetry has only one cursor and cannot express this experiment yet.
+Do not equate notification acknowledgement with byte recovery. Fresh opens
+before anybody observes the error, repeated errors/coalescing, and counter
+wrap remain separate untested cases.
