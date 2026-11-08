@@ -159,3 +159,47 @@ inputs before tallying persistence rounds. No hardware timing was measured.
 Sources: fs/xfs/xfs_file.c:83-128; fs/xfs/xfs_inode.c:2707-2727;
 fs/xfs/xfs_log.c:750-761,1552-1726,2968-3085;
 fs/xfs/xfs_log_cil.c:1034-1066,1538-1590.
+
+Btrfs publication and mirror work, source inspection 2026-11-08
+Same pinned revision; normal barriers-enabled paths unless noted.
+btrfs_sync_log submits the subvolume log tree, updates the tree of log roots,
+submits that tree, and waits for both sets of log extents. Submission of the
+second tree precedes those waits, allowing their I/O to overlap. Concurrent
+callers can join an existing log commit instead of independently publishing.
+The publisher then locks tree_log_mutex, checks the filesystem error state,
+sets the superblock's log-root address/level and calls write_all_supers.
+Do not confuse this metadata-write join with ordered-extent cleanup; the latter
+has separate dependencies described in writeback-retry.txt.
+
+write_all_supers chooses max_mirrors=1 while the transaction state is before
+TRANS_STATE_UNBLOCKED (tree-log fsync path), otherwise BTRFS_SUPER_MIRROR_MAX
+(full transaction path). Full commit first writes/waits transaction metadata;
+both publication paths serialize superblock publication with tree_log_mutex.
+barrier_all_devices submits eligible device flushes before waiting for them.
+Only after this join does write_all_supers submit the superblock writes, again
+using separate submit-all and wait-all passes. Eligible devices are writable,
+in filesystem metadata, and present with a block device, subject to the exact
+missing-device branches in disk-io.c.
+
+write_dev_supers copies/checksums each superblock into a folio and submits a bio.
+Only mirror index zero gets FUA when barriers are enabled. Full-commit secondary
+mirrors have ordinary completion semantics and may still be volatile after
+their completion; tree-log publication does not write those secondary mirrors.
+This is an explicit difference in write volume and persistence state, not a
+claim that every successful publication makes all mirrors equally current.
+
+Failure semantics cannot be a single 'flush failed' boolean:
+- wait_dev_flush records per-device FLUSH_FAILED. If errors occurred,
+  barrier_all_devices calls btrfs_check_rw_degradable, which walks allocated
+  chunks and counts unavailable/flush-failed stripes against profile tolerance.
+  Failure beyond tolerance returns EIO and aborts publication's transaction.
+- Superblock completion errors are accumulated per device; an FUA-marked primary
+  write failure receives a special error weight so wait_dev_supers rejects that
+  device. Submission and completion passes then apply their own aggregate error
+  thresholds (superblock num_devices minus one). This is a separate predicate
+  from chunk-level flush tolerance; do not merge them into an invented quorum.
+Recovery root selection and cross-device failure combinations remain to be
+checked before claiming a complete crash semantics for this protocol.
+
+Sources: fs/btrfs/tree-log.c:3297-3601; fs/btrfs/disk-io.c:3835-4255;
+fs/btrfs/volumes.c:8090-8141; fs/btrfs/transaction.c:2570-2638.
