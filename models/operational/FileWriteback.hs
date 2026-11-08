@@ -21,6 +21,7 @@ newtype InodeLogItem = InodeLogItem Word64 deriving (Eq, Ord, Show)
 newtype CheckpointSequence = CheckpointSequence Word64 deriving (Eq, Ord, Show)
 newtype LogSequence = LogSequence Word64 deriving (Eq, Ord, Show)
 newtype Iclog = Iclog Word64 deriving (Eq, Ord, Show)
+newtype CilContext = CilContext Word64 deriving (Eq, Ord, Show)
 data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
   deriving (Eq, Ord, Show)
 
@@ -87,6 +88,15 @@ data Op a where
   ReadCommitSequence :: InodeLogItem -> Bool -> Op CheckpointSequence
   -- Nothing = NULLCOMMITLSN (~0), NOT zero. Just (LogSequence 0) is retained.
   PushCilSequence :: CheckpointSequence -> Op (Maybe LogSequence)
+  RequestCilPush :: CheckpointSequence -> Op ()
+  LockCilPush :: Op ()
+  UnlockCilPush :: Op ()
+  ReadCommittingContexts :: Op [CilContext]
+  ReadContextSequence :: CilContext -> Op CheckpointSequence
+  ReadContextCommitLSN :: CilContext -> Op LogSequence
+  ReadCurrentCilSequence :: Op CheckpointSequence
+  ReadCilEmpty :: Op Bool
+  WaitCilCommitAndUnlock :: Op ()
   LockIclogs :: Op ()
   UnlockIclogs :: Op ()
   ReadLogShutdown :: Op Bool

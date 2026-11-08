@@ -102,6 +102,16 @@ iclog force, and lock/wait primitives remain open interactions. From
 -fno-code CheckXfsLog.hs`, then run `runghc CheckXfsLog.hs`. These composed
 branch witnesses are not a differential C check of the expanded log helpers.
 
+Apply `expandCilForce` after `expandLogForce` to expand the CIL-to-LSN handoff.
+`cilStep` retains explicit traversal state and the selected LSN across restarts;
+the ordinary program iterates that same step definition. The traversal reads
+the committing list under `xc_push_lock`, waits for unassigned older commit
+LSNs, and retries pending dirty pushes. Actual CIL writer execution remains an
+open interaction. `CheckXfsCil.hs` checks controlled traversal/restart cases
+(typecheck before `runghc`); it does not establish that every supplied context
+configuration is reachable. In particular its local-retention fixture is
+explicitly a control-flow check, not a feasible concurrent writer claim.
+
 `models/operational/Ext4Fsync.hs` transcribes the pinned source's
 `ext4_sync_file` caller control flow into typed, suspended call requests.
 It leaves writeback, journal, flush and error-cursor implementations unresolved;

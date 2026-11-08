@@ -4,13 +4,73 @@
 -- xfs_inode.c xfs_log_force_inode; xfs_log.c xfs_log_force_seq,
 -- xlog_force_lsn, xlog_force_and_check_iclog, xlog_wait_on_iclog.
 -- Synchronous, non-null log_flushed pointer, initially false: fsync's use.
--- CIL push, iclog search/force, wait primitives, and lock implementations
+-- CIL entry assumes the source assertion requested <= current sequence.
+-- CIL push execution, iclog search/force, wait primitives, and lock implementations
 -- remain interactions. Trace hooks/statistics are omitted.
 module XfsLog where
 
 import FileWriteback
 import LinuxResult
 import qualified XfsFsync as X
+
+-- xfs_log_cil.c: xlog_cil_force_seq. This traversal holds xc_push_lock;
+-- committing-list insertion/removal and commit_lsn publication take that lock.
+-- The list read therefore preserves its stable order while the lock is held.
+-- Waiting/restarting discards the list but retains commit_lsn, matching the
+-- C local initialized before the restart label. This does not assert that all
+-- syntactically expressible context/LSN configurations are kernel-reachable.
+data CilPC
+  = CilPush (Maybe LogSequence)
+  | CilLock (Maybe LogSequence)
+  | CilReadList (Maybe LogSequence)
+  | CilScan (Maybe LogSequence) [CilContext]
+  | CilReadSequence (Maybe LogSequence) CilContext [CilContext]
+  | CilReadLSN (Maybe LogSequence) CheckpointSequence CilContext [CilContext]
+  | CilWait (Maybe LogSequence)
+  | CilReadCurrent (Maybe LogSequence)
+  | CilReadEmpty (Maybe LogSequence)
+  | CilUnlockRetry (Maybe LogSequence)
+  | CilUnlockReturn (Maybe LogSequence)
+  | CilReturned (Maybe LogSequence)
+  deriving (Eq, Ord, Show)
+
+cilStep :: CheckpointSequence -> CilPC -> Program CilPC
+cilStep target pc = case pc of
+  CilPush selected -> Request (RequestCilPush target) (\() -> Done (CilLock selected))
+  CilLock selected -> Request LockCilPush (\() -> Done (CilReadList selected))
+  CilReadList selected -> Request ReadCommittingContexts (Done . CilScan selected)
+  CilScan selected [] -> Done (CilReadCurrent selected)
+  CilScan selected (ctx : rest) -> Request ReadLogShutdown $ \shutdown ->
+    Done (if shutdown then CilUnlockReturn (Just (LogSequence 0))
+          else CilReadSequence selected ctx rest)
+  CilReadSequence selected ctx rest -> Request (ReadContextSequence ctx) $ \sequenceNumber ->
+    Done (if sequenceNumber > target then CilScan selected rest
+          else CilReadLSN selected sequenceNumber ctx rest)
+  CilReadLSN selected sequenceNumber ctx rest -> Request (ReadContextCommitLSN ctx) $ \lsn ->
+    Done (if lsn == LogSequence 0 then CilWait selected
+          else CilScan (if sequenceNumber == target then Just lsn else selected) rest)
+  CilWait selected -> Request WaitCilCommitAndUnlock (\() -> Done (CilPush selected))
+  CilReadCurrent selected -> Request ReadCurrentCilSequence $ \current ->
+    Done (if current == target then CilReadEmpty selected else CilUnlockReturn selected)
+  CilReadEmpty selected -> Request ReadCilEmpty $ \empty ->
+    Done (if empty then CilUnlockReturn selected else CilUnlockRetry selected)
+  CilUnlockRetry selected -> Request UnlockCilPush (\() -> Done (CilPush selected))
+  CilUnlockReturn selected -> Request UnlockCilPush (\() -> Done (CilReturned selected))
+  CilReturned _ -> Done pc
+
+forceCilSequence :: CheckpointSequence -> Program (Maybe LogSequence)
+forceCilSequence requested =
+  (if requested == CheckpointSequence 0 then Request ReadCurrentCilSequence Done
+   else Done requested) `andThen` \target ->
+    let go (CilReturned selected) = Done selected
+        go pc = cilStep target pc `andThen` go
+    in go (CilPush Nothing)
+
+expandCilForce :: Program a -> Program a
+expandCilForce (Done a) = Done a
+expandCilForce (Request (PushCilSequence target) resume) =
+  forceCilSequence target `andThen` (expandCilForce . resume)
+expandCilForce (Request op resume) = Request op (expandCilForce . resume)
 
 forceInode :: Bool -> Program (Result, Bool)
 forceInode datasync = Request ReadInodeLogItem $ \item -> case item of
