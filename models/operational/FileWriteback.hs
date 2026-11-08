@@ -7,17 +7,36 @@
 module FileWriteback where
 
 import Data.Int (Int64)
+import Data.Bits (shiftR)
 import Data.Word (Word32, Word64)
 import qualified Ext4Fsync as E
 import qualified Errseq as ES
 
 data Range = Range { start :: Int64, end :: Int64 } deriving (Eq, Show)
 
+newtype Folio = Folio Word64 deriving (Eq, Ord, Show)
+
+-- Byte-to-page translation is supplied from the target kernel configuration.
+-- This keeps PAGE_SHIFT and pgoff_t width out of an assumed host ABI.
+data PageRange = PageRange { firstPage :: Word64, lastPage :: Word64 }
+  deriving (Eq, Show)
+
+pageRange :: Int -> Range -> PageRange
+pageRange pageShift range = PageRange
+  (fromIntegral (start range `shiftR` pageShift))
+  (fromIntegral (end range `shiftR` pageShift))
+
 data Op a where
   NeedsWriteback :: Op Bool
   ReadMappingPageCount :: Op Word64
   SubmitRange :: Range -> Op E.Result
   WaitRange :: Range -> Op ()
+  SelectWritebackBatch :: PageRange -> Op (Word64, [Folio])
+  WaitFolio :: Folio -> Op ()
+  ReadWritebackBit :: Folio -> Op Bool
+  SharedWritebackWait :: Folio -> Op ()
+  ReleaseBatch :: [Folio] -> Op ()
+  CondResched :: Op ()
   ObserveError :: Op E.Result
   ReadCursor :: Op Word32
   WriteCursor :: Word32 -> Op ()
@@ -28,6 +47,42 @@ data Op a where
   ClearLegacyEIO :: Op ()
   ClearLegacyENOSPC :: Op ()
   Ext4Call :: E.Call a -> Op a
+
+-- mm/page-writeback.c: folio_wait_writeback. A shared wait returning does
+-- not certify that the bit is still clear: writeback can have restarted.
+waitFolio :: Folio -> Program ()
+waitFolio folio = Request (ReadWritebackBit folio) $ \active ->
+  if active then Request (SharedWritebackWait folio) $ \() -> waitFolio folio
+  else Done ()
+
+-- mm/filemap.c: __filemap_fdatawait_range. SelectWritebackBatch represents
+-- filemap_get_folios_tag's whole call, NOT an atomic snapshot. It acquires
+-- references and returns the updated scan index; its internal RCU traversal
+-- remains to be expanded. ReleaseBatch releases those references.
+waitPages :: PageRange -> Program ()
+waitPages range
+  | firstPage range > lastPage range = Done ()
+  | otherwise = Request (SelectWritebackBatch range) $ \(next, folios) ->
+      if null folios then Done ()
+      else waitEach folios `andThen` \() ->
+        Request (ReleaseBatch folios) $ \() ->
+          Request CondResched $ \() ->
+            waitPages (range {firstPage = next})
+  where
+    waitEach [] = Done ()
+    waitEach (folio : rest) = Request (WaitFolio folio) $ \() -> waitEach rest
+
+-- Intended target: 64-bit pgoff_t, valid nonnegative file offsets and the
+-- target's PAGE_SHIFT. SharedWritebackWait still contains the wait-queue
+-- lock, waiter registration, release/acquire notification and scheduling.
+expandWaiting :: Int -> Program a -> Program a
+expandWaiting _ (Done a) = Done a
+expandWaiting pageShift (Request (WaitRange range) resume) =
+  expandWaiting pageShift (waitPages (pageRange pageShift range) `andThen` resume)
+expandWaiting pageShift (Request (WaitFolio folio) resume) =
+  waitFolio folio `andThen` (expandWaiting pageShift . resume)
+expandWaiting pageShift (Request op resume) =
+  Request op (expandWaiting pageShift . resume)
 
 -- The file and its mapping are still implicit. LockFile can resume only when
 -- this invocation owns the file lock. Error-word writers need not take it.
