@@ -112,7 +112,50 @@ These are specification/source observations, not device power-loss tests or an
 adopted filesystem state machine. Cross-queue Flush ordering should be retained
 when choosing a device abstraction for a later model.
 
-Remaining questions
+Source trace: Btrfs fast fsync and log retirement (same Linux pin)
+- file.c btrfs_sync_file starts writeback before and after acquiring inode/mmap
+  locks. Full sync waits for ordered extents; fast sync captures ordered extents
+  for logging, then waits for file writeback. These are distinct completion
+  events: data IO may finish before extent/checksum metadata processing.
+- ordered-data.c:1024 captures unlogged ordered extents under ordered_tree_lock
+  and increments references. tree-log.c:5412 marks successfully logged extents
+  LOGGED, and marks unfinished ones PENDING with pending_ordered incremented;
+  completion is rechecked under ordered_tree_lock.
+- ordered-data.c btrfs_remove_ordered_extent decrements pending_ordered for
+  pending extents; transaction.c:2420 waits for zero before proceeding. This
+  prevents retiring the log before processing those extents has finished.
+  Coverage of every relevant extent has not been proved.
+- IMPORTANT: zero pending does not itself mean success. inode.c
+  btrfs_finish_one_ordered reaches removal after error cleanup too. Metadata
+  insertion/checksum failures examined call btrfs_abort_transaction. Other
+  errors are recorded by btrfs_mark_ordered_extent_error (ordered IOERR plus
+  mapping_set_error). file.c:1784 checks/advances the file writeback error cursor
+  on fsync exit. Error observation and successful persistence remain separate.
+- tree-log.c:3501 waits for log and log-root-tree writes, then serializes
+  superblock publication under tree_log_mutex and checks filesystem error state.
+  write_all_supers flushes eligible devices before writing superblocks and
+  waits for writes. Primary superblock uses FUA when barriers are enabled.
+  Multi-device error tolerance depends on redundancy checks, not all-success.
+- Documentation/block/writeback_cache_control.rst and block/blk-flush.c give
+  PREFLUSH a previously-completed-write guarantee, not a drain of arbitrary
+  pending IO. Without native FUA, FUA is emulated with a post-write flush.
+Candidate semantic obligation for discussion: replacing/retiring a recovery
+representation must preserve outstanding durability obligations, accounting
+for legitimate overwrites/deletions. No new formal model adopted; this source
+trace is not a proof of full Btrfs correctness or a demonstrated bug.
+
+Existing model scope check
+FlushProtocol.tla already separates issued, completed and stable sets, and
+requires CompleteData before BeforeCommit. Thus its PREFLUSH/FUA result assumes
+the caller establishes the data-completion edge; it does not verify that Linux
+or a filesystem establishes it. BeforeCommit abstracts a successful flush as
+one transition. The model has one update, two atomic blocks, no IO errors,
+no metadata-processing state, no competing recovery roots, and no retirement
+of a log. Its monotone stable set cannot express loss of recoverability caused
+by publishing a new root that no longer reaches previously protected data.
+This is a limitation of scope, not evidence that the checked invariants failed.
+
+Still open
 - Standard Streams and FDP support have now been checked and are not advertised;
   this does not rule out every vendor-specific mechanism or advisory DSM hint.
 - Distinguish advertised guarantees, normative requirements, and implementation
