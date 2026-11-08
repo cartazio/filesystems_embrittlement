@@ -369,3 +369,34 @@ transaction pending count; each task's program position and held locks.
 Do not freely take the Cartesian product: transitions and lock ownership
 constrain it. In particular, cross-task reachability between writeback clearing
 and error/flag recording needs explicit analysis before claiming a race.
+
+Publication versus ordered completion, pinned HEAD source follow-up:
+The state is not a single progress ladder. For the ordinary fast-fsync path,
+log publication and ordered-extent completion are independently represented.
+tree-log.c:5412 btrfs_log_changed_extents marks captured extents LOGGED and,
+under ordered_tree_lock, marks not-yet-COMPLETE extents PENDING and increments
+the transaction's pending_ordered count. Completion's decrement is paired under
+the same lock protocol (ordered-data.c:684 onward). Thus completion may occur
+before logging, or logging registers the later completion as a dependency.
+
+Read btrfs_sync_log in full (tree-log.c:3297-3601): it waits for log writers,
+earlier log commits, and log-tree metadata writeout, then publishes the log root
+through write_all_supers. There is no ordered-extent completion wait in that
+function body. The caller's fast path can reach this without an ordered-range
+wait when its error/full-sync/zoned branches do not select one. This is a
+source-supported control path, not a measured witness of a particular schedule.
+
+transaction.c:2426 waits for pending_ordered == 0. Only later does full commit
+free the log-root tree (:2522), clear the superblock log-root pointer (:2559),
+and publish the full transaction. The pending count guards full-commit log
+retirement, not the fast fsync's return directly. Model states therefore include
+(log unpublished, ordered pending), (log published, ordered pending),
+(log unpublished, ordered complete), (log published, ordered complete).
+Publication also has its own I/O and error substates; "published" here means
+the successful log-root publication path, not merely an in-memory pointer set.
+
+For failed writes, the separate error checks still matter. COMPLETE can record
+failed cleanup, and pending_ordered reaching zero does not establish successful
+data I/O. This follow-up does not resolve the earlier cross-task window between
+folio writeback clearing and error/flag recording. Do not report it as a proved
+race or infer that the normal successful-publication path applies to that case.
