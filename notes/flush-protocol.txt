@@ -231,3 +231,36 @@ under tolerated cross-device errors, and resulting replay outcomes. The strict
 generation comparison identifies a question, not proof of a data-loss bug.
 Sources: fs/btrfs/volumes.c:475-525,657-689,1260-1298,1317-1353;
 fs/btrfs/disk-io.c:2054-2103,3403-3450,3745-3753.
+
+Equal-generation experiment preparation, 2026-11-08 (not executed)
+Source strengthens the setup: update_super_roots in transaction.c assigns
+super_copy.generation from the full tree root; tree-log publication changes
+super_for_commit.log_root/level without that generation update. Thus generation
+alone does not order successive tree-log publications within a transaction.
+The 2024 commit bc00965dbff7 changed super-write error bookkeeping from folio
+error state to device counters; its inspected diff does not settle cross-device
+recovery selection. No regression is attributed to that bookkeeping change.
+
+Inspected xfstests btrfs/100 and /101 exercise replace/delete under device EIO;
+/146 and /160 exercise writeback-error observers with raid0 data/raid1 metadata.
+None of those inspected tests establishes selective-superblock-failure recovery.
+This is a limited coverage finding, not a claim that no such test exists.
+
+Discriminating experiment requirements:
+1. Two disposable devices, mirrored data and metadata, healthy baseline full
+   commit. Record device IDs, primary generations and log roots.
+2. Inject write errors only over the primary-superblock range of the lower-ID
+   device; preserve reads, flushes, and writes to data/tree-log extents. Verify
+   the injector's actual range/direction semantics before relying on it.
+3. Change a file using a tree-log-eligible operation and fsync. Record return,
+   readback, both primary generations/log roots and device error counters.
+   Reject runs that performed a full transaction commit or failed other writes.
+4. Capture the backing-image state before a clean unmount can overwrite it.
+   Recover disposable copies using ordinary mount with both devices present;
+   record selected device, replay result and file contents. Never substitute a
+   clean remount of the original live filesystem for the crash boundary.
+5. Healthy control plus opposite-device fault distinguish publication failure
+   from device-order selection. Existing RAM-root guest images do not survive
+   guest reset, so capture/replay must be explicitly implemented first.
+Hypothesis only: successful fsync plus stale selected log root is reachable.
+No runtime witness, crash result, or data-loss finding is claimed here.
