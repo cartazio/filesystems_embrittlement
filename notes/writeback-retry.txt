@@ -439,3 +439,38 @@ NOT observationally equivalent: the failed history includes the earlier EIO.
 A model merging the states using only cached contents and the latest syscall
 result would erase an observed difference in subsequent snapshot behavior.
 Backing extent/version and failure history cannot be discarded on that basis.
+
+Completion-to-observer composition, source rechecked 2026-11-08:
+Pinned Linux fa4ad798f6f681031775266044ba1b0cf3c670bd.
+Do not identify a folio's writeback completion with error publication.
+ext4_finish_bio (fs/ext4/page-io.c) calls mapping_set_error on BIO failure
+before clearing buffer async-write flags and, for the last pending buffers,
+folio_end_writeback. ext4_end_bio also records the error before its immediate
+or deferred finish path. iomap_finish_ioend_buffered_write (fs/iomap/ioend.c,
+used through iomap_finish_ioends by XFS) records error before iterating folios
+and decrementing their pending-byte counts/ending writeback.
+
+The Btrfs end_bbio_data_write path (fs/btrfs/extent_io.c) first clears each
+folio range's writeback, then records the mapping error, then calls
+btrfs_finish_ordered_extent. subpage.c ends folio writeback when its subpage
+writeback bitmap becomes empty; the nonsubpage helper calls folio_end_writeback
+directly. can_finish_ordered_extent records an ordered error before setting
+IO_DONE and waking ordered waiters. These are distinct completion conditions.
+This reaffirms the earlier unresolved cross-task window, not a new proven
+fsync bug. btrfs_sync_file's ordered/log synchronization and final file error
+check must be included before deriving syscall-level consequences.
+
+Separate path: iomap_writeback_folio's submission cleanup can finish folio
+writeback for unsubmitted bytes before mapping_set_error and its direct error
+return. Do not assign one universal ordering to all iomap errors.
+
+mapping_set_error (include/linux/pagemap.h) is itself multiple publications:
+mapping wb_err via __filemap_set_wb_err, optional host superblock s_wb_err,
+then AS_ENOSPC for ENOSPC or AS_EIO otherwise. FileWriteback.hs now expands
+this through Errseq's read/CAS transitions at distinct mapping and superblock
+locations. CheckErrorPublication.hs inserts a file observer after mapping
+publication but before the remaining publications: first observation EIO;
+producer later sets AS_EIO; second file observation zero and clears AS_EIO;
+superblock error remains observable to an independent zero cursor. This is
+an SC composition witness, not a kernel-run or weak-memory result. Caller
+error sources, object identity, and the full completion graph remain partial.

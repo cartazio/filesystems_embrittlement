@@ -4,7 +4,7 @@
 -- interleavings only; not a Linux memory-model proof. Caller serializes access
 -- to each cursor, as required by errseq_check_and_advance.
 module Errseq
-  ( ErrorCode, errorCode, SetPC (..), AdvancePC (..), View (..)
+  ( ErrorCode, errorCode, errorNumber, SetPC (..), AdvancePC (..), View (..)
   , sample, check, startSet, stepSet, stepAdvance, view
   ) where
 
@@ -12,6 +12,9 @@ import Data.Bits ((.&.), (.|.), complement, shiftR)
 import Data.Word (Word32)
 
 newtype ErrorCode = ErrorCode Word32 deriving (Eq, Show)
+
+errorNumber :: ErrorCode -> Word32
+errorNumber (ErrorCode n) = n
 
 errorCode :: Word32 -> Maybe ErrorCode
 errorCode n | n > 0 && n <= 4095 = Just (ErrorCode n)

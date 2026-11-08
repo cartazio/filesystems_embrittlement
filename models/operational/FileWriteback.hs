@@ -58,6 +58,12 @@ data Op a where
   ReleaseBatch :: [Folio] -> Op ()
   CondResched :: Op ()
   ObserveError :: Op E.Result
+  RecordMappingError :: ES.ErrorCode -> Op ()
+  MappingHasHost :: Op Bool
+  ReadSuperblockError :: Op Word32
+  CompareExchangeSuperblockError :: Word32 -> Word32 -> Op Word32
+  SetLegacyEIO :: Op ()
+  SetLegacyENOSPC :: Op ()
   ReadCursor :: Op Word32
   WriteCursor :: Word32 -> Op ()
   ReadErrorWord :: Op Word32
@@ -67,6 +73,35 @@ data Op a where
   ClearLegacyEIO :: Op ()
   ClearLegacyENOSPC :: Op ()
   Ext4Call :: E.Call a -> Op a
+
+-- Instantiate the same errseq component at either storage location. Its
+-- debugging return is discarded by mapping_set_error.
+setErrorSequence :: Op Word32 -> (Word32 -> Word32 -> Op Word32)
+  -> ES.ErrorCode -> Program ()
+setErrorSequence readWord cas code = go (ES.startSet code)
+  where
+    go pc@(ES.SetRead _) = Request readWord $ \actual ->
+      go (snd (ES.stepSet actual pc))
+    go pc@(ES.SetCAS _ old new) = Request (cas old new) $ \actual ->
+      go (snd (ES.stepSet actual pc))
+    go (ES.SetDone _) = Done ()
+
+-- include/linux/pagemap.h: mapping_set_error, nonzero error branch.
+-- Three distinct publications: mapping errseq, optional superblock errseq,
+-- then the legacy flag. An observer can run between them.
+recordMappingError :: ES.ErrorCode -> Program ()
+recordMappingError code =
+  setErrorSequence ReadErrorWord CompareExchangeError code `andThen` \() ->
+    Request MappingHasHost $ \host ->
+      (if host then setErrorSequence ReadSuperblockError CompareExchangeSuperblockError code
+       else Done ()) `andThen` \() ->
+        Request (if ES.errorNumber code == 28 then SetLegacyENOSPC else SetLegacyEIO) Done
+
+expandErrorRecording :: Program a -> Program a
+expandErrorRecording (Done a) = Done a
+expandErrorRecording (Request (RecordMappingError code) resume) =
+  recordMappingError code `andThen` (expandErrorRecording . resume)
+expandErrorRecording (Request op resume) = Request op (expandErrorRecording . resume)
 
 -- PG_writeback, SHARED, TASK_UNINTERRUPTIBLE branch of
 -- folio_wait_bit_common plus finish_wait. Each rule exposes one interaction.
