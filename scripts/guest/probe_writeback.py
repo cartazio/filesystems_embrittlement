@@ -52,6 +52,7 @@ def main() -> None:
     parser.add_argument("--remount", action="store_true")
     parser.add_argument("--observers", action="store_true")
     parser.add_argument("--snapshot", action="store_true")
+    parser.add_argument("--no-fault", action="store_true")
     parser.add_argument("--keep-image", action="store_true")
     args = parser.parse_args()
     if args.snapshot and args.filesystem != "btrfs":
@@ -71,7 +72,8 @@ def main() -> None:
     payload = source_directory / "payload"
     report("environment", kernel=platform.release(), filesystem=args.filesystem,
            directory=str(directory), operation=args.operation, rewrite=args.rewrite,
-           remount=args.remount, observers=args.observers, snapshot=args.snapshot)
+           remount=args.remount, observers=args.observers, snapshot=args.snapshot,
+           no_fault=args.no_fault)
     loop = command("losetup", "--find", "--show", str(image))
     mapped = False
     mounted = False
@@ -108,13 +110,13 @@ def main() -> None:
         read(fd, "baseline")
         if args.observers:
             observers = [os.dup(fd), os.open(payload, os.O_RDWR)]
-        faulty = True
-        table(True)
+        faulty = not args.no_fault
+        table(faulty)
         try:
             report(args.operation, written=os.pwrite(fd, b"B" * 4096, offset))
         except OSError as error:
             report(args.operation, errno=error.errno, message=str(error))
-        sync(fd, "fsync_fault_active")
+        sync(fd, "fsync_no_fault" if args.no_fault else "fsync_fault_active")
         table(False)
         faulty = False
         if args.observers:

@@ -422,3 +422,20 @@ the bytes visible through the source's cached read after the failed write.
 This is not evidence of an internal structural inconsistency in the snapshot;
 it is a concrete mismatch between source read visibility and snapshot content
 after data loss. The method retains no rerunnable transcript in Git.
+
+Matched no-fault snapshot control, same guest 2026-11-08:
+probe_writeback.py btrfs --snapshot --no-fault
+SHA256 host/upload matched:
+931e35ab6469c8095cb0b6bc105515ae536df740a0677a509c1e7fb0a80431c2.
+Ruff/Pyright passed. The dm suspend/load/resume protocol is retained, but the
+map rejects no writes. Both fsync calls returned zero, snapshot creation
+returned zero with empty stderr, source before/after snapshot read B, snapshot
+read B, and source after DONTNEED read B. Probe exited zero and removed image.
+
+The two observed pre-snapshot states share the immediate observation projection
+(source read B, latest fsync return zero), but snapshot reads distinguish them:
+failed-write history -> A; no-fault history -> B. Their complete histories are
+NOT observationally equivalent: the failed history includes the earlier EIO.
+A model merging the states using only cached contents and the latest syscall
+result would erase an observed difference in subsequent snapshot behavior.
+Backing extent/version and failure history cannot be discarded on that basis.
