@@ -155,7 +155,40 @@ of a log. Its monotone stable set cannot express loss of recoverability caused
 by publishing a new root that no longer reaches previously protected data.
 This is a limitation of scope, not evidence that the checked invariants failed.
 
-Still open
+Test coverage and replay inspection
+xfstests checkout: 22348afe338c0f6d540c0d7ef0db749eaa51b218.
+- btrfs/172 and /206 replay through FUA boundaries and check filesystem
+  structural consistency. They do not compare acknowledged file contents.
+- btrfs/209 compares content digests after simulated power loss, but its
+  explicit transaction commit precedes the later writes under test. These
+  inspected tests do not establish fsync durability across later log retirement;
+  no claim is made about absence of coverage in the entire suite.
+- generic/441 and btrfs/146 use src/fsync-err.c. Full mode expects an fsync
+  retry to succeed after the error has been observed, before device healing.
+  Generic/441 often selects simple mode, omitting that assertion. Btrfs/146
+  uses full mode with striped data/mirrored metadata and one failing device.
+  The program checks return values, not recovered contents. Both write rounds
+  use identical 0x7c bytes at identical offsets, so old/new data are indistinct.
+- generic/487 tests error reporting to a newly opened descriptor after an
+  unobserved writeback failure. Its introductory comment is copied from the
+  multiple-descriptor test and does not describe its actual body accurately.
+- generic/791 tests fanotify IO-error notifications, including after healing;
+  its repeated writes use the same bytes and do not establish retry durability.
+  generic/623 tests mmap write faults after forced filesystem shutdown.
+- Linux dm-log-writes captures the completed/unflushed list at flush submission
+  and logs that list at flush completion; FUA writes are logged at completion.
+  drivers/md/dm-log-writes.c normal_end_io does not inspect its error argument.
+  Therefore replay cannot treat those entries as proof of successful persistence
+  when underlying IO failures are injected; separate status evidence is needed.
+- Ferrite paper sections 4 and 5.1 inspected (not full paper). It decomposes
+  operations into events and checks crash outcomes, including recovery mounts.
+  Its enumerator samples kernel executions; enumerating crash states under its
+  disk model does not exhaust all possible kernel executions. Its flush and
+  same-block ordering assumptions require mapping to our submission/completion
+  events before reuse. https://sandcat.cs.washington.edu/ferrite/ferrite-asplos16.pdf
+No tests in this section were executed. These are source/coverage observations.
+
+Outstanding investigation
 - Standard Streams and FDP support have now been checked and are not advertised;
   this does not rule out every vendor-specific mechanism or advisory DSM hint.
 - Distinguish advertised guarantees, normative requirements, and implementation
