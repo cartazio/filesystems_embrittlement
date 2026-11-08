@@ -11,7 +11,7 @@ module Errseq
 import Data.Bits ((.&.), (.|.), complement, shiftR)
 import Data.Word (Word32)
 
-newtype ErrorCode = ErrorCode Word32 deriving (Eq, Show)
+newtype ErrorCode = ErrorCode Word32 deriving (Eq, Ord, Show)
 
 errorNumber :: ErrorCode -> Word32
 errorNumber (ErrorCode n) = n
@@ -42,7 +42,7 @@ negativeErrno word = negate (fromIntegral (word .&. errnoMask))
 
 -- SetDone carries the C function's debugging return, not an observer cursor.
 data SetPC = SetRead ErrorCode | SetCAS ErrorCode Word32 Word32 | SetDone Word32
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 startSet :: ErrorCode -> SetPC
 startSet = SetRead
@@ -69,7 +69,7 @@ data AdvancePC
   | AdvanceCAS Word32 Word32
   | AdvanceStore Word32
   | AdvanceDone Int Word32
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 stepAdvance :: Word32 -> AdvancePC -> (Word32, AdvancePC)
 stepAdvance shared pc = case pc of

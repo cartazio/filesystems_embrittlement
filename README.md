@@ -44,6 +44,27 @@ The inspected Linux source revision is
 
 ## Running models
 
+For an actual shared-state reachability calculation, run from
+`models/operational/`:
+
+```powershell
+ghc -Wall -Werror -fno-code ExploreErrorMachine.hs
+runghc ExploreErrorMachine.hs
+```
+
+`ErrorMachine.hs` gives the error publisher and file observer explicit residual
+operations with their captured values, named mappings/superblocks/files, file
+lock ownership and actor identities. It reuses `Errseq` transitions. These
+residuals are manually defined from the source/control-flow composition, not
+automatically extracted from the higher-order `Program` continuations.
+`StateGraph.hs` explores enabled transitions and retains BFS witness links.
+A state-budget cutoff is reported as incomplete, never as a passing check.
+The explorer computes terminal observer outcomes for one EIO publisher and
+two observers: a shared file cursor admits (EIO,0), (0,EIO), (0,0); separate
+file cursors additionally admit (EIO,EIO). It checks for unfinished dead ends
+and leaked file locks and prints a witness. Objects remain live/fixed; memory
+operations are SC. This is an error-subsystem graph, not the full filesystem.
+
 `models/operational/FileWriteback.hs` composes the ext4 and XFS caller
 definitions with the common write-and-wait path. Further expansions expose
 mapping page-count reads, error publication/observation through `Errseq`,
