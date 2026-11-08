@@ -70,6 +70,14 @@ check compares ordered helper calls, `datasync` forwarding, and results over
 supplied boundary-response combinations. It does not validate helper effects,
 response feasibility, or concurrency. Generated files stay in `.generated/`.
 
+`XfsLog.hs` expands the regular-file caller's synchronous log force through
+inode sequence selection, CIL-to-LSN handoff, iclog state decisions, one-time
+EAGAIN retry, buffer-LSN reuse detection, and wait/shutdown checks. CIL push,
+iclog force, and lock/wait primitives remain open interactions. From
+`models/operational/`, typecheck `CheckXfsLog.hs` with `ghc -Wall -Werror
+-fno-code CheckXfsLog.hs`, then run `runghc CheckXfsLog.hs`. These composed
+branch witnesses are not a differential C check of the expanded log helpers.
+
 `models/operational/Ext4Fsync.hs` transcribes the pinned source's
 `ext4_sync_file` caller control flow into typed, suspended call requests.
 It leaves writeback, journal, flush and error-cursor implementations unresolved;

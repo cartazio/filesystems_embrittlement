@@ -17,6 +17,12 @@ data Range = Range { start :: Int64, end :: Int64 } deriving (Eq, Show)
 
 newtype Folio = Folio Word64 deriving (Eq, Ord, Show)
 newtype Waiter = Waiter Word64 deriving (Eq, Ord, Show)
+newtype InodeLogItem = InodeLogItem Word64 deriving (Eq, Ord, Show)
+newtype CheckpointSequence = CheckpointSequence Word64 deriving (Eq, Ord, Show)
+newtype LogSequence = LogSequence Word64 deriving (Eq, Ord, Show)
+newtype Iclog = Iclog Word64 deriving (Eq, Ord, Show)
+data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
+  deriving (Eq, Ord, Show)
 
 data WaitPC = AcquireQueue | MarkWaiters | TestBit | EnqueueWaiter
   | SelfNotify | ReleaseQueue | PrepareSleep | PollNotification | Schedule
@@ -75,6 +81,24 @@ data Op a where
   ClearLegacyENOSPC :: Op ()
   Ext4Call :: E.Call a -> Op a
   XfsCall :: X.Call a -> Op a
+  ReadInodeLogItem :: Op (Maybe InodeLogItem)
+  LockInodeLogItem :: InodeLogItem -> Op ()
+  UnlockInodeLogItem :: InodeLogItem -> Op ()
+  ReadCommitSequence :: InodeLogItem -> Bool -> Op CheckpointSequence
+  -- Nothing = NULLCOMMITLSN (~0), NOT zero. Just (LogSequence 0) is retained.
+  PushCilSequence :: CheckpointSequence -> Op (Maybe LogSequence)
+  LockIclogs :: Op ()
+  UnlockIclogs :: Op ()
+  ReadLogShutdown :: Op Bool
+  FindIclog :: LogSequence -> Op (Maybe Iclog)
+  ReadIclogState :: Iclog -> Op IclogState
+  ReadPreviousIclog :: Iclog -> Op Iclog
+  WaitPreviousWriteAndUnlock :: Iclog -> Op ()
+  ReadIclogLSN :: Iclog -> Op LogSequence
+  -- xlog_force_iclog: releases/reacquires the iclog lock internally.
+  ForceIclog :: Iclog -> Op E.Result
+  SetIclogFlushFua :: Iclog -> Op ()
+  WaitIclogForceAndUnlock :: Iclog -> Op ()
 
 -- Instantiate the same errseq component at either storage location. Its
 -- debugging return is discarded by mapping_set_error.
