@@ -1,0 +1,78 @@
+Author: Carter Schonwald
+Date: 2026-11-08
+Status: source investigation; no device atomicity experiment performed.
+
+Scope
+Consumer NVMe capabilities, their exposure through Linux block I/O, and the
+relation between sector atomicity and application-visible file atomicity.
+The research also concerns POSIX operation semantics, durability/failure state
+machines, and choosing or improving a stable, responsive desktop filesystem.
+Proof by refinement is an available technique, not a preferred goal.
+
+Source pin
+Linux fa4ad798f6f681031775266044ba1b0cf3c670bd, inspected with native git show.
+Local upstream checkout remains in the original chat workspace:
+C:/Users/carte/Documents/Codex/2026-11-08/given-the-recent-security-fuckup-of/linux
+
+Observed device inventory
+Windows Get-PhysicalDisk reports Samsung SSD 980 PRO 2TB and Samsung SSD 990 PRO
+4TB, both NVMe. Identify Controller/Namespace capability bytes have NOT been
+read. Do not infer optional command support or atomicity limits from model names.
+
+Linux source observations
+drivers/nvme/host/core.c:
+- Normal block paths map flush, FUA, discard and write-zeroes to NVMe operations.
+- REQ_ATOMIC validates limits, then issues an ordinary NVMe Write command.
+- nvme_configure_atomic_write uses nonzero namespace NAWUPF when the relevant
+  namespace feature is present. Otherwise it falls back to one logical block.
+- Nonzero NABO causes an early return without enabling this atomic-write path.
+- Maximum exposed atomic unit is rounded down to a power of two.
+- The ordinary write setup also contains a placement-ID/write-stream path;
+  neither end-to-end filesystem use nor support on these drives is established.
+block/blk-merge.c: split path rejects REQ_ATOMIC with -EINVAL.
+block/blk-core.c: atomic write submission validates size.
+These checks are not a proof covering all stacked-device transformations.
+
+AWUPF change
+ac30cd304347f2daeece6998bb5f0ae2db64e397 (2026-01-28): nvme: stop using AWUPF.
+Controller-scoped AWUPF is measured in namespace logical blocks, creating
+ambiguity across formats/controllers. The change deliberately ignores larger
+AWUPF values rather than interpreting them as namespace guarantees.
+https://lists.infradead.org/pipermail/linux-nvme/2026-January/060654.html
+
+Original discussion reports checks that were incorrect and controllers changing
+AWUPF after namespace formatting; it does not demonstrate torn writes inside
+advertised limits on Carter's drives.
+https://www.spinics.net/lists/linux-block/msg131031.html
+
+Keith Busch proposed a possible interpretation for restricted legacy devices:
+CMIC == 0 && OACS.NMS == 0 && (FNA.FNS == 1 || NN == 1).
+This is a discussion proposal, not the policy adopted in inspected HEAD.
+https://www.spinics.net/lists/linux-block/msg131049.html
+
+Filesystem interface
+Search finds FMODE_CAN_ATOMIC_WRITE/IOCB_ATOMIC/STATX_WRITE_ATOMIC handling in
+ext4 and XFS; none of these markers in fs/btrfs at this pin. Marker absence is
+not a claim that Btrfs lacks crash consistency or all atomic behavior.
+Documentation/filesystems/ext4/atomic_writes.rst describes hardware-backed,
+direct-I/O atomic writes and multi-block bigalloc support. For mixed mapping
+regions, metadata preparation and a journal commit precede the data I/O.
+Hardware untorn sectors alone do not prevent recovered file reads from exposing
+mixed results when written/unwritten extent metadata disagrees with the data.
+https://kernel.org/doc/html/latest/filesystems/ext4/atomic_writes.html
+
+Related models to examine, not yet adopted
+SibylFS: executable operation semantics and filesystem trace oracle.
+https://anil.recoil.org/papers/2015-sosp-sibylfs.pdf
+Ferrite: axiomatic/operational crash-consistency models and litmus tests.
+https://sandcat.cs.washington.edu/ferrite/
+
+Open questions
+- Read actual Identify data, including optional commands, cache and atomic limits.
+- Distinguish advertised guarantees, normative requirements, and implementation
+  behavior under failure; none establishes the others automatically.
+- Trace filesystem and stacked-device propagation of atomic-write requirements.
+- Define live operation semantics and failure/recovery semantics interactively
+  with Carter before committing to a formal model.
+- Include writeback failure and error-observation state; clean cache pages and a
+  subsequent successful fsync do not by themselves prove prior writes persisted.
