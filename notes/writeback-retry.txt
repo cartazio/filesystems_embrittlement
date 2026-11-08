@@ -148,3 +148,31 @@ CacheAfterFailureRefute.cfg, or CacheAfterFailureRepair.cfg. Add
 -metadir ../../.generated/writeback to TLC; generated state is ignored.
 Earlier committed checker working files were removed from the current tree
 at Carter's direction; source/configurations and these findings are retained.
+
+Executed append/rewrite comparison, 2026-11-08, Alpine6.18.60-0-virt:
+scripts/guest/probe_writeback.py FILESYSTEM --operation append --rewrite
+One run each for ext4, XFS, Btrfs, default mkfs and mount configurations.
+Fresh 512MiB image, durable 4096-byte A payload, then pwrite 4096 B bytes at
+offset4096 while dedicated dm-flakey rejects writes. Same observed sequence
+on all three:
+  pwrite returns4096; fsync under fault returns EIO; heal; fsync returns0.
+  fstat size8192; read offset4096 returns4096 B bytes.
+  POSIX_FADV_DONTNEED succeeds; same range returns4096 zero bytes, size8192.
+  Explicit pwrite of B to offset4096 returns4096; fsync returns0.
+  After another DONTNEED, same range returns4096 B bytes, size8192.
+All three probes exited0; mount/map/loop cleanup succeeded and each new image
+was removed by the probe. Static Ruff/Pyright checks passed before execution;
+host/guest script SHA256 matched
+69dd11ea6314e31d1939d44df9b473382ba880f41dda5080ba75846ebea57e4b.
+These are live-kernel/cache observations, not reboot or physical durability
+tests. DONTNEED is advice; changed readback is observed, wholesale page-cache
+eviction is not assumed from the advisory call's return alone. The fault table
+rejects device writes, not exclusively data sectors; the actual fsync error
+and read results above are the outcomes, not a claim of isolated data failure.
+
+Consequence for the descriptive model: file size must be independent of cache
+contents and range mappings. Failed appends can retain an enlarged live size
+with zero-filled readback after the cached new payload is no longer returned.
+Current CacheAfterFailure lacks file-size/hole/unwritten distinctions; expand
+that before claiming it captures these append runs. Next distinguish live
+i_size from persisted size and mappings through remount/recovery observations.

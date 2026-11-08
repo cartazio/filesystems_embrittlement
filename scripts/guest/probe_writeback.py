@@ -33,11 +33,13 @@ def sync(fd: int, label: str) -> None:
         report(label, errno=error.errno, message=str(error))
 
 
-def read(fd: int, label: str) -> None:
+def read(fd: int, label: str, offset: int = 0) -> None:
     try:
-        data = os.pread(fd, 4096, 0)
-        report(label, length=len(data), old=data == b"A" * 4096,
-               new=data == b"B" * 4096, byte_values=sorted(set(data)))
+        data = os.pread(fd, 4096, offset)
+        report(label, offset=offset, size=os.fstat(fd).st_size,
+               length=len(data), old=data == b"A" * 4096,
+               new=data == b"B" * 4096, zero=data == bytes(4096),
+               byte_values=sorted(set(data)))
     except OSError as error:
         report(label, errno=error.errno, message=str(error))
 
@@ -45,7 +47,11 @@ def read(fd: int, label: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("filesystem", choices=["ext4", "xfs", "btrfs"])
+    parser.add_argument("--operation", choices=["overwrite", "append"], default="overwrite")
+    parser.add_argument("--rewrite", action="store_true")
+    parser.add_argument("--keep-image", action="store_true")
     args = parser.parse_args()
+    offset = 4096 if args.operation == "append" else 0
     if platform.system() != "Linux" or Path("/proc/sys/kernel/hostname").read_text().strip() != "localhost":
         raise RuntimeError("Expected the disposable Linux guest named localhost")
     name = "fsretry-" + args.filesystem + "-" + str(time.time_ns())
@@ -57,7 +63,7 @@ def main() -> None:
     mount = directory / "mount"
     mount.mkdir()
     report("environment", kernel=platform.release(), filesystem=args.filesystem,
-           directory=str(directory))
+           directory=str(directory), operation=args.operation, rewrite=args.rewrite)
     loop = command("losetup", "--find", "--show", str(image))
     mapped = False
     mounted = False
@@ -92,20 +98,31 @@ def main() -> None:
         faulty = True
         table(True)
         try:
-            report("overwrite", written=os.pwrite(fd, b"B" * 4096, 0))
+            report(args.operation, written=os.pwrite(fd, b"B" * 4096, offset))
         except OSError as error:
-            report("overwrite", errno=error.errno, message=str(error))
+            report(args.operation, errno=error.errno, message=str(error))
         sync(fd, "fsync_fault_active")
         table(False)
         faulty = False
         sync(fd, "fsync_after_heal")
-        read(fd, "cached_read")
+        read(fd, "cached_read", offset)
         try:
-            os.posix_fadvise(fd, 0, 4096, os.POSIX_FADV_DONTNEED)
+            os.posix_fadvise(fd, offset, 4096, os.POSIX_FADV_DONTNEED)
             report("fadvise_dontneed", result=0)
         except OSError as error:
             report("fadvise_dontneed", errno=error.errno)
-        read(fd, "read_after_dontneed")
+        read(fd, "read_after_dontneed", offset)
+        if args.rewrite:
+            try:
+                report("rewrite", written=os.pwrite(fd, b"B" * 4096, offset))
+            except OSError as error:
+                report("rewrite", errno=error.errno, message=str(error))
+            sync(fd, "fsync_after_rewrite")
+            try:
+                os.posix_fadvise(fd, offset, 4096, os.POSIX_FADV_DONTNEED)
+            except OSError as error:
+                report("rewrite_fadvise", errno=error.errno)
+            read(fd, "read_rewrite_after_dontneed", offset)
         report("mounts", text=Path("/proc/mounts").read_text())
         command("dmesg")
     finally:
@@ -118,7 +135,14 @@ def main() -> None:
         if mapped:
             command("dmsetup", "remove", name)
         command("losetup", "-d", loop)
-        report("preserved_image", path=str(image))
+        if args.keep_image:
+            report("preserved_image", path=str(image))
+        else:
+            # Detached successfully above; delete only this run's fresh image.
+            image.unlink()
+            mount.rmdir()
+            directory.rmdir()
+            report("removed_image", path=str(image))
 
 
 if __name__ == "__main__":
