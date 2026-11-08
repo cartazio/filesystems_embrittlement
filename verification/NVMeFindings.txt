@@ -16,8 +16,20 @@ C:/Users/carte/Documents/Codex/2026-11-08/given-the-recent-security-fuckup-of/li
 
 Observed device inventory
 Windows Get-PhysicalDisk reports Samsung SSD 980 PRO 2TB and Samsung SSD 990 PRO
-4TB, both NVMe. Identify Controller/Namespace capability bytes have NOT been
-read. Do not infer optional command support or atomicity limits from model names.
+4TB, both NVMe. Subsequently queried both with smartctl 7.5 on native Windows,
+without administrator rights. Raw Identify captures: identify-pd0.txt (990 PRO)
+and identify-pd1.txt (980 PRO). Captures include device serial identifiers.
+
+Both have one namespace, a single supported 512-byte LBA format, FUSES=0,
+AWUN=1023 (512 KiB normal atomic unit), AWUPF=0 (512-byte power-fail unit),
+and no namespace-specific atomicity feature advertised. These are advertised
+capabilities, not experimentally established power-loss behavior.
+ONCS: 990 PRO=0x55; 980 PRO=0x57. Both advertise Compare and Dataset Management;
+neither advertises Write Zeroes, reservations, Verify or Copy. The 980 additionally
+advertises Write Uncorrectable. Both advertise volatile write cache presence.
+Firmware: 990 PRO 8B2QJXD7; 980 PRO 5B2QGXA7.
+Thus the AWUPF restriction does not suppress a larger advertised power-failure
+atomic unit on either of these drives. Fused Compare-and-Write is not advertised.
 
 Linux source observations
 drivers/nvme/host/core.c:
@@ -68,7 +80,7 @@ Ferrite: axiomatic/operational crash-consistency models and litmus tests.
 https://sandcat.cs.washington.edu/ferrite/
 
 Open questions
-- Read actual Identify data, including optional commands, cache and atomic limits.
+- Determine placement/lifetime capabilities beyond the decoded Identify fields.
 - Distinguish advertised guarantees, normative requirements, and implementation
   behavior under failure; none establishes the others automatically.
 - Trace filesystem and stacked-device propagation of atomic-write requirements.
