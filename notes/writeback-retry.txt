@@ -199,3 +199,41 @@ additional fault timing exploration. Do not encode one trial as a universal
 filesystem law. Earlier XFS/Btrfs completion-path observations (skipped size
 update on failed data I/O) are candidate mechanisms, not proof that the
 different guest build followed the inspected HEAD path identically.
+
+Size-update source attribution, checked at HEAD and upstream v6.18:
+ext4/inode.c mpage_map_and_submit_extent calls mpage_map_and_submit_buffers,
+then update_disksize sets ei->i_disksize from mpd->start_pos capped by i_size,
+and calls ext4_mark_inode_dirty. This happens after submission, not conditioned
+on successful asynchronous data completion. The same code pattern is present
+in upstream v6.18. ext4/page-io.c ext4_end_io_end skips unwritten conversion
+on failed data I/O. The combination permits a larger recorded size with an
+unwritten extent, whose reads are zero-filled. Ext4 buffered iomap is a
+different path: ext4_iomap_finish_ioend checks data completion status before
+its size-update work. Do not generalize buffer-head ordering to that path.
+
+XFS: upstream v6.18 fs/xfs/xfs_aops.c completion checks bio status and goes to
+done on error; xfs_setfilesize is later, guarded by !error and append/non-DIO.
+At inspected HEAD the completion branch is in fs/xfs/xfs_ioend.c, with
+xfs_setfilesize itself still in xfs_aops.c. That function sets i_disk_size,
+logs the inode core, and commits its transaction. Failed append completion
+does not take this size-update branch.
+
+Btrfs: upstream v6.18 and inspected HEAD fs/btrfs/inode.c
+btrfs_finish_one_ordered detect ORDERED_IOERR and jump to cleanup before
+btrfs_inode_safe_disk_i_size_write and btrfs_update_inode_fallback. HEAD
+fs/btrfs/file-item.c implements that size helper: without file_extent_tree it
+copies live i_size; with the tree it limits the result by contiguous extent
+coverage. Thus the helper is not itself a universal successful-write frontier;
+which path invokes it is part of the semantics, and other inode operations
+may subsequently change size. This explains why a blanket law about Btrfs
+disk_i_size would be stronger than the inspected implementation supports.
+
+Model state needs THREE sizes, not merely two:
+  live_size: visible through fstat in the mounted instance;
+  recorded_size: in-memory size selected for inode metadata serialization;
+  durable_size: size reconstructible from persisted metadata/recovery state.
+Names such as i_disksize/i_disk_size/disk_i_size refer to bookkeeping fields,
+not proof that a storage barrier has completed. Metadata serialization, journal
+or log publication, and device persistence are further transitions.
+Source patterns above support a mechanism for the guest observations. v6.18
+is upstream baseline evidence, not the exact Alpine6.18.60 patched source.
