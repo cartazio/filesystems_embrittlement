@@ -5,6 +5,10 @@ Descriptive formal specifications of actual Btrfs, ext4, and XFS behavior:
 normal operations, failures, retries, cache state, persistence, and recovery.
 Use the specifications to derive experiments and investigate improvements.
 
+Read [research direction and discussion notes](notes/research-direction.txt)
+for the intended component reference, representation discussion, corrections,
+source links, current implementation boundaries, and continuation context.
+
 ## Working material
 
 | Folder | Contents |

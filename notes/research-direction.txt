@@ -1,0 +1,317 @@
+Author: Carter Schonwald
+Date: 2026-11-08
+Purpose: preserve the research direction, design discussion, corrections, and
+current implementation boundaries. This is a session record, not a claim that
+the intended reference is complete. Source/code outrank status claims below.
+
+WHAT WE ARE MAKING
+
+Carter: "describe the pieces and how they connect, so we have a compressed
+faithful reference"; "we nat geo that shit"; "the way to recover semantical
+soundness is find the embodiment".
+
+The subject is the actual Linux filesystem/storage system: Btrfs, ext4, XFS,
+their shared kernel machinery, and relevant storage/device behavior. Describe
+what they do, including failure, retry, concurrency, visibility, durability,
+and recovery. Do not first choose what they ought to promise.
+
+The reference must make each component's meaning readable and executable, and
+show how its interactions connect to other components. A reader should be able
+to calculate a chosen execution on paper, write the derivation in LaTeX, and
+execute the corresponding definitions. Readability of meanings is priority 1.
+It need not reproduce every kernel detail before any part becomes useful.
+Dependencies may remain explicit parameters; an unexpanded dependency is not
+permission to substitute a convenient result without stating the assumption.
+
+"Embodiment" means locating what carries a semantic entity in the real system:
+fields, data structures, local variables, continuations/control positions,
+references, lock ownership, queues, buffers, memory locations, commands, and
+their relationships. An obligation need not reside in a single shared field.
+An API name or source comment alone does not establish its meaning.
+
+The user wants a stable, responsive filesystem and reliable user-data backups
+and directory snapshots; reinstalling an OS is comparatively cheap. This also
+may be useful science or simply enjoyable science. Timing and complexity can
+be accounted for after the components and connections are specified. Cost is
+not the organizing principle. Counts are useful for explaining work/time, not
+as a substitute for showing the state space or mechanisms.
+
+Synthetic schedules, model checks, source comparisons and guest experiments
+are uses and checks of the reference. They must not replace its organization
+around components. A collection of passing scenarios is not the deliverable.
+The earlier agent drifted toward exactly that collection.
+
+REPRESENTATION DISCUSSION: WHAT CARTER MEANT
+
+"Pure FP mutable OO": use pure executable definitions to describe objects
+whose behavior changes through interactions. Purity of the description does
+not imply immutability, sequential execution, or determinism of the subject.
+Specify what calls mean, not merely a language of requests.
+
+Copattern style defines an object through its observations/interactions.
+The result of an interaction may contain a continuing object, or an interface
+with different operations. A GADT can index each observation by its result
+type. In Haskell the object can then be a rank-n function answering those
+observations. State guards may involve state equality or predicates. Do not
+conflate that with a mandatory choice of type indices, term-level guards, or
+one globally imposed encoding; these representation decisions remain open.
+
+Carter's linked Haskell example:
+  data StreamTag a result where
+    HeadTag :: StreamTag a a
+    TailTag :: StreamTag a (Stream a)
+  newtype Stream a = Stream
+    { unStream :: forall result. StreamTag a result -> result }
+
+The Agda light-switch example separates isLit from switchFlip. The MESI
+example specifies each local/remote operation by its returned state and
+continuing object. The food example gives distinct have/eat observations.
+These are examples of presentation, not evidence that their protocol details
+are already a verified model of current hardware.
+
+The symmetric-monoidal repository's Control.Monoidal defines result-indexed
+ChooseH tags and Choice as a universally quantified answering function. It
+also explores products, sums, choice, par and their categorical interfaces.
+Read the actual code; do not infer a completed concurrency calculus from the
+repository name or its exploratory comments.
+
+Haskell is acceptable for approximate operational meanings and is easier to
+write than Lean for this work. Agda may be installed/built if its copattern
+notation improves clarity. IO is allowed, but a pure request language may be
+simpler; permission for IO was not a request to use it. Carter is neutral on
+proof by refinement, not opposed to it and not committed to it as the method.
+Code parsers and grep over the right kernel subsystems are useful. Building
+the kernel is not a prerequisite for reading or extracting its behavior.
+
+STRICT INTERFACES AND MODEL ERRORS
+
+Carter: "the safe apis would be strict, bugs are from wrong state graph or
+missing state".
+
+An earlier suggestion to add Established/Assumed proof alternatives or bypass
+a completion guard was a misunderstanding. Do not implement an unsafe escape
+hatch as the interpretation of this correction. No such bypass was added.
+The intended distinction is between strict reasoning within a specified
+system and whether that system faithfully describes its embodiment.
+
+A model can justify every operation according to its own rules while admitting
+an impossible transition, omitting a real transition, merging distinguishable
+states, or missing a guard dependency/effect. Investigate those errors by
+recovering the actual pieces and connections. A checked proof about a model
+does not by itself establish correspondence to Linux.
+
+State can include shared fields, thread-local values, control positions,
+outstanding operations, ownership, and visibility relationships. Do not freely
+take a Cartesian product of flags and call it the reachable state space.
+Conversely, do not forbid a real intermediate state merely to make an invariant
+look simpler. A global coherent snapshot is itself an interpretation assumption
+when the subject includes weakly ordered memory and multiple observers.
+
+Stable identity, state and references are distinct. Two handles may denote one
+object; copying a handle must not implicitly copy the object's mutable state.
+Returning a successor object alone does not settle shared aliasing or linear
+use. No final ownership/aliasing representation was agreed in this discussion.
+
+CURRENT EXECUTABLE REPRESENTATION
+
+The code is in models/operational. It currently uses a large result-indexed Op
+GADT and a pure request/continuation representation:
+  data Program a where
+    Done :: a -> Program a
+    Request :: Op b -> (b -> Program a) -> Program a
+
+andThen substitutes continuations; do notation uses the same operation.
+Naming a compound definition does not make it atomic. Helpers can be expanded
+into further interactions. Examples include mapping publication, file-error
+observation, folio waits, ordered waiting, completion and attachment.
+
+OrderedRemovalObject provides a single-live-extent SC interpretation. Its
+meaning returns Answer with a successor object or AwaitingComplete. The
+execution driver retains state, request and continuation when suspended.
+OrderedErrorObject composes that object with mapping/file/superblock error
+objects. The current combined signature is:
+  meaning :: Actor -> Maybe FileId -> World -> Op a -> Maybe (a, World)
+Here Nothing represents blocking; unsupported operations elsewhere can still
+raise interpreter errors. This is not yet a complete, proof-guarded interface
+or the final observation-oriented organization discussed with Carter.
+
+Memory/consistency assumptions must be stated per operation. The ordered
+object's SC execution is not Linux weak-memory semantics. set_bit(COMPLETE)
+is not a release publication; test_bit is not an acquire observation. Locks,
+returning RMWs, refcounts, wakeups, waits and media persistence are different
+mechanisms. Existing notes distinguish them; do not collapse them into a
+generic "sync" event. Wait satisfaction is not notification delivery, and
+I/O completion is not metadata completion or durability.
+
+COMPONENT MAP AT COMMIT 347af4e
+
+- Ext4Fsync / XfsFsync / BtrfsFsync: source-based fsync caller control, including
+  helper boundaries, failure exits and error precedence. C oracle sources and
+  differential drivers exist. Their controlled-helper comparisons are not
+  whole-kernel equivalence proofs.
+- FileWriteback / Errseq / ErrorMachine: request composition, writeback/wait
+  expansion, mapping and superblock error publication, per-file cursor
+  observation, mapping flags, shared object identities and selected schedules.
+- BtrfsOrdered: whole-file fsync specialization of ordered start/wait traversal.
+- BtrfsCompletion: error marking, I/O byte completion, removal/accounting, and
+  the finalizer's early-IOERR branch. Successful metadata insertion and later
+  finalizer failures are not all interpreted.
+- OrderedRemovalObject / OrderedErrorObject: executable projected object
+  meanings and their composition; not allocator, reclamation or scheduler models.
+- BtrfsLogAttachment: one iteration of the successful logging tail's ordered
+  context consumption/transaction attachment. Earlier logging is not supplied
+  by this definition.
+- XfsLog: selected inode/CIL/iclog forcing interactions. Remaining helpers and
+  publication mechanisms are explicit boundaries.
+- BlockFlush / BlockFlushQueue / BioFlush / BioFlushMachine: flush policy,
+  queue batching/phases and selected BIO completion compositions. These do not
+  constitute a full device/NVMe persistence model.
+- models/writeback and the older TLA+/Lean material: selected abstractions and
+  hypotheses. Do not describe them as refinements of the entire kernel.
+
+RECENT FINDINGS AND THEIR LIMITS
+
+1. Mapping flags versus file cursor. Consuming mapping EIO does not consume a
+   file's errseq notification; file-error observation also clears legacy mapping
+   flags. Which observation happens first changes what the next observer sees.
+
+2. Btrfs failure has several distinct states: IOERR, IO_DONE, inode COW error,
+   queued worker, COMPLETE, extent maps, ordered-tree membership, log-context
+   membership, references, and transaction obligations. A single failed/done
+   enum would lose distinctions used by the current callers.
+
+3. With one failed buffered COW extent and no remaining dirty/writeback folios,
+   the composed SC caller can return EIO before finalization. A second call on
+   the same file can then consume the COW flag, find and retain the extent,
+   wait for the scheduled finalizer, and return IOERR as EIO. No new error
+   publication is required. These are two mechanisms, not two errseq deliveries.
+
+4. If the worker finishes after log-context capture but before traversal lookup,
+   the context keeps the failed object alive while lookup finds no tree entry.
+   Ordered waiting returns success and the caller reaches logging initialization.
+   Its complete fsync result is unresolved. The checker retains that continuation.
+   The map fixture lies wholly within the failed range; general map splitting
+   can set NEEDS_FULL_SYNC and is not represented by a map-present Boolean.
+
+5. The first composition incorrectly reused an already-pending removal fixture
+   while claiming the extent was unlogged/capture-eligible. Source inspection
+   found the only PENDING setter follows LOGGED; capture skips LOGGED. Corrected
+   in ee0ff5e. At 347af4e LOGGED and context membership are explicit fields and
+   unloggedInitial has no transaction obligation. Corrected schedules passed.
+
+6. For one extent/fixed transaction, the counter is not always the PENDING bit.
+   Attachment sets the bit before incrementing under the tree lock. Removal
+   clears it under that lock, keeps the old value in a local, then decrements
+   later. With A=increment owed and D=decrement owed, N=P-A+D. A and D denote
+   control/local state, not new kernel fields. The relation excludes missing
+   transaction recovery and other contributors; general accounting needs their
+   contributions. The existing continuation retains removal's local Boolean.
+
+7. Attachment reads COMPLETE, then locks and reads again before setting PENDING
+   and incrementing. The executable race with removal between the reads skips
+   attachment. A completed failed context entry is unlinked, marked LOGGED and
+   released without an IOERR test in this tail. Applying this tail to the caller's
+   retained object is conditional on preceding logging reaching it; it does not
+   establish whole-fsync success.
+
+Checks actually run during this discussion: strict GHC -Wall -Werror -fno-code,
+then runghc, for CheckLogAttachment, CheckBtrfsFailureComposition,
+CheckOrderedRemoval and CheckFailedFinalizer after the attachment changes.
+All passed. The maintained LaTeX derivation compiled without overfull boxes
+before the attachment implementation; no visual review was performed. Generated
+DVI/log/aux files are scratch, not maintained evidence artifacts.
+
+Earlier guest results are recorded in notes/writeback-retry.txt, not rerun by
+this note-writing task. Guest Linux 6.18.60-0-virt differs from the pinned source:
+- All three filesystems: failed overwrite, fsync EIO, healed retry zero, cached
+  new bytes, old bytes after eviction. A successful retry did not repair data.
+- Failed append, clean remount: ext4 retained enlarged size with zeros in the
+  failed extension; XFS/Btrfs returned the old size. Both are failure outcomes,
+  not a ranking of filesystem quality. Clean remount is not crash recovery.
+- Failed Btrfs overwrite followed by successful snapshot creation: source cache
+  showed new bytes, snapshot old bytes; source after eviction showed old bytes.
+  The no-fault control showed new bytes throughout. Full histories differ by
+  the earlier EIO even when immediate read/latest-fsync observations coincide.
+Physical power-loss behavior has not been established by these experiments.
+
+OPEN WORK, WITHOUT PRETENDING IT IS AN AGREED REDESIGN
+
+Organize the existing material as a component reference: for each piece locate
+its embodiment, identity/state, operations, guards, effects, ordering/atomicity,
+failure/retry behavior, and connections. Expand enough dependencies to calculate
+meaningful executions. Keep unimplemented meanings visible. This is a content
+requirement, not a demand for one boilerplate document per component.
+
+The current code still concentrates many unrelated operations in FileWriteback
+and uses projected Boolean records and fixed identities. Observation-oriented
+interfaces, strict evidence-bearing APIs, aliasing/ownership and suitable state
+indices remain design discussion. Do not report those sketches as implemented.
+
+Substantial semantic gaps remain in successful/late-failing Btrfs finalization,
+inode/dentry/checksum/extent logging, log sync and transaction commit, map
+splitting, page-cache interactions, Linux memory ordering, workqueue/waitqueue
+execution, reference reclamation, namespace operations and crash recovery.
+Ext4 and XFS must remain live parts of the comparative reference; Btrfs detail
+does not redefine the project as Btrfs-only.
+
+Hardware/block questions remain live: buffers and memory surfaces, queue
+interactions, PCIe/NVMe, device commands versus Linux block abstractions,
+ordering/persistence assumptions and eventual complexity/time accounting.
+Machine-specific NVMe findings are in notes/storage-and-kernel-investigation.txt
+and evidence/nvme. Do not infer queue counts or device support from model names.
+
+SOURCES CARTER ASKED US TO READ
+
+Reddit post and comments, read during this discussion:
+https://www.reddit.com/r/haskell/comments/4aju8f/simple_example_of_emulating_copattern_matching_in/
+Linked Carter gists, read in full as displayed:
+https://gist.github.com/cartazio/5b1d3d8dd12b9279866d  (MESI)
+https://gist.github.com/cartazio/a7f8c7adf2c6c68adcfb  (light switch)
+https://gist.github.com/cartazio/3873e805ad288e52ece7  (food)
+Commenter's generalized CoData example, read; not Carter-authored:
+https://gist.github.com/ChristopherKing42/bb61e60c488b22b119ad
+Carter's repository, Control.Monoidal read through the GitHub connector:
+https://github.com/cartazio/symmetric-monoidal/blob/master/src/Control/Monoidal.hs
+The Reddit-linked machines-0.6 Data.Machine.Type page failed web retrieval;
+do not claim it was read. Gists/repository were inspected, not cloned here.
+
+OPERATING CONTEXT AND COLLABORATION CORRECTIONS
+
+Research checkout: C:/Users/carte/Documents/filesystems_embrittlement, research
+branch. Kernel source: C:/Users/carte/Documents/Codex/2026-11-08/
+given-the-recent-security-fuckup-of/linux, pinned
+fa4ad798f6f681031775266044ba1b0cf3c670bd. Preserve its known Windows case-collision
+dirty state. Native Windows tools; no WSL or worktrees authorized for this work.
+Git acquisition/fetch/push uses SSH; no HTTPS fallback or bundle workaround.
+
+A directory junction now exists at the session working directory's
+filesystems_embrittlement, targeting the research checkout. Actual symlink
+creation failed for lack of Windows privilege; the local-directory junction
+was created and verified instead. It is an alias, not another checkout/copy.
+Mobile ChatGPT does not make local filesystem links usable: show important
+types, definitions and examples inline. Public source URLs remain useful there.
+
+Reload canonical .agent/agent.md, design-standard.md, coding-prefs.md and the
+registry at session start, then the relevant sidecar. Do not treat older
+sidecar status as current source truth. Do not synchronize/overwrite machine-
+local .agent state from Git or another machine.
+
+Carter explicitly corrected the agent's multiple-choice design questionnaire:
+"this is a dialogue". Work through the actual definitions and examples with
+him. Echo the interpretation of terse technical input before consequential
+design changes; do not turn uncertainty into a menu or run off on a redesign.
+Do not automatically restate the prior turn. Do not substitute a generic
+typestate example for the specific point without following the connection.
+
+Preserve source/configuration/substantive findings in Git. Rerunnable output,
+including stochastic trial output, belongs in ignored .generated, not a growing
+archive of logs or duplicate bundles. No subagents were used for this work.
+Existing unrelated dirty work was preserved throughout this note-writing task:
+notes/storage-and-kernel-investigation.txt and
+scripts/maintenance/extract_c_control_flow.py. Their contents are not folded
+into this commit or declared finished.
+
+For detailed mechanics and source anchors use ordered-completion-semantics.txt;
+for the written calculation use ordered-completion-derivation.tex; for historical
+and guest findings use writeback-retry.txt. Those are evidence with stated scope,
+not substitutes for the component reference Carter requested.
