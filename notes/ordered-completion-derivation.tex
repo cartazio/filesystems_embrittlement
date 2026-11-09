@@ -131,8 +131,26 @@ the extent IOERR check supplies EIO, and lookup/context releases give
 \]
 The zero-reference tuple is terminal accounting; object destruction is not
 interpreted. Both calls return EIO, but one precedes finalizer map cleanup and
-the other follows it. Worker dispatch is chosen by the schedule. The observer
-is an error-object call, not a modeled second syscall. Helper projections and
-SC assumptions do not establish whole-kernel reachability or weak-memory
-validity of every such schedule.
+the other follows it. Worker dispatch is chosen by the schedule.
+
+\paragraph{Replacing the observer by the caller.}
+The checker compares the entire modeled object state, not only the six-field
+projection: the first fsync's successor World equals the standalone observer's
+successor World. Its inode lock and log context have also been released.
+Consequently the second calculation can start from the first caller's actual
+successor, without resetting any object:
+\[
+ \langle S_f,\operatorname{fsync}\rangle
+ \longrightarrow^*\langle S_a,\operatorname{Done}(\mathrm{EIO})\rangle,
+ \qquad
+ \langle S_a,\operatorname{fsync}\rangle
+ \longrightarrow^*\langle S_c,\operatorname{Done}(\mathrm{EIO})\rangle.
+\]
+The second arrow includes the scheduled worker execution at suspension.
+There is no new write or error publication between the two returns. The first
+call consumes errseq; the second reads IOERR on the retained extent. These are
+two error results through different observation mechanisms, not two errseq
+deliveries. Equality here concerns the modeled objects only. The syscall
+wrapper was source-inspected; descriptor lifetime, lazytime work, scheduling
+and Linux weak-memory semantics are not interpreted by this calculation.
 \end{document}

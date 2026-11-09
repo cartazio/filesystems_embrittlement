@@ -65,16 +65,23 @@ main = do
       fsync = expandErrorObservation (expandMappingWait (expandOrdered (expandBtrfs B.btrfsSyncFile)))
       check label ok = unless ok (error label)
   -- Without intervening consumption the mapping error exits before COW test.
-  case drive (Context failed False False) fsync of
+  afterFirst <- case drive (Context failed False False) fsync of
     Blocked _ _ -> error "mapping EIO should return before ordered wait"
-    Finished result s -> check "mapping-error exit leaves worker pending"
-      (result==Left EIO && not (O.complete (W.extent (world s)))
-        && O.cowWriteError (W.extent (world s)) && not (inodeLocked s) && not (captured s)
-        && O.extentRefs (W.extent (world s))==2
-        && O.extentMapsPresent (W.extent (world s)))
+    Finished result s -> do
+      check "mapping-error exit leaves worker pending"
+        (result==Left EIO && not (O.complete (W.extent (world s)))
+          && O.cowWriteError (W.extent (world s)) && not (inodeLocked s) && not (captured s)
+          && O.extentRefs (W.extent (world s))==2
+          && O.extentMapsPresent (W.extent (world s)))
+      pure s
   let (consumed,cleared) = must (W.run (E.Actor 3) (Just (E.FileId 1)) failed observeError)
   check "intervening observer consumed published EIO" (consumed==Left EIO)
-  case drive (Context cleared False False) fsync of
+  -- The full first fsync supplies exactly the same modeled state as the bare
+  -- error observer. Reuse its actual state for a second call on the same file;
+  -- no fresh error, write, open, or object-state reset occurs between calls.
+  check "first fsync realizes the observer's state transformation"
+    (world afterFirst==cleared)
+  case drive afterFirst fsync of
     Finished _ _ -> error "COW-error path must wait for unfinished ordered extent"
     Blocked s continuation -> do
       check "COW flag forces wait and both references are retained"
@@ -89,4 +96,4 @@ main = do
           (result==Left EIO && not (inodeLocked final) && not (captured final)
             && O.extentRefs (W.extent (world final))==0
             && not (O.extentMapsPresent (W.extent (world final))))
-  putStrLn "Btrfs caller composition: mapping EIO exits early; consumed mapping/cursor error instead takes COW wait, then ordered IOERR returns EIO."
+  putStrLn "Btrfs successive fsyncs: first EIO leaves finalizer pending; second waits for cleanup and returns ordered IOERR as EIO without a new write or error publication."

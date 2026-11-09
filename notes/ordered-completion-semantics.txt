@@ -211,8 +211,27 @@ the earlier EIO. Destruction at reference count zero is not interpreted.
 Thus equal EIO responses occur at different cleanup states. This result does
 not require error observation to repair data or to republish an already marked
 extent error. It follows by composing existing meanings, not by supplying EIO
-as a helper response. The observer is an error-object operation, not an entire
-second fsync syscall; syscall reachability is not proved by this schedule.
+as a helper response.
+
+The checker now connects the observer to a full caller: it compares the entire
+modeled World after the first fsync with World after standalone observeError.
+They are equal, and the first call has released its inode lock and log context.
+It then passes the first call's actual Context directly into a second fsync,
+with no intervening write, new open, error publication or object reset. The
+second call suspends and resumes around the same failed finalizer as above.
+Thus two successive caller executions can return EIO for one failed extent
+in this interpretation, even though the first advanced the errseq cursor.
+The second EIO is derived from the retained extent's IOERR bit. This is not
+two separate errseq deliveries and does not establish that every retry fails.
+
+At the pinned source, fs/sync.c do_fsync obtains the file from the descriptor
+and calls vfs_fsync -> vfs_fsync_range -> file->f_op->fsync. Fix a valid unchanged
+descriptor, installed Btrfs fsync method and no lazytime work for this route.
+The syscall wrapper itself is source-inspected, not interpreted here. No
+concurrent close/replacement, lazytime update, scheduler implementation or
+Linux weak-memory execution is included. In particular, the worker must remain
+undispatched until the second caller has obtained its traversal reference;
+finishing the worker before lookup is a different schedule requiring analysis.
 
 Source anchors: file.c btrfs_sync_file, lines1637-1656 at the pinned revision;
 ordered-data.c btrfs_get_ordered_extents_for_logging, lines1024-1045, and
