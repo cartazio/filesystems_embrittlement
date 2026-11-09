@@ -7,55 +7,74 @@
 module BtrfsCompletion where
 import FileWriteback
 import qualified Errseq as E
+import Control.Monad (when, unless)
 
 markError :: OrderedExtent -> Program ()
-markError extent = Request (TestSetOrderedIOError extent) $ \already ->
-  if already then Done () else Request (RecordMappingError code) Done
+markError extent = do
+  already <- perform (TestSetOrderedIOError extent)
+  unless already (perform (RecordMappingError code))
   where code = case E.errorCode 5 of
           Just e -> e
           Nothing -> error "EIO outside errseq domain"
 
 removeExtent :: OrderedExtent -> Program ()
-removeExtent extent =
-  Request (LockOrderedObject InodeAccountingLock) $ \() ->
-  Request DecrementOutstandingExtents $ \() ->
-  Request (UnlockOrderedObject InodeAccountingLock) $ \() ->
-  releaseMetadata `andThen` \() ->
-  Request (ReadOrderedBounds extent) $ \(_,bytes) ->
-  Request (SubtractOrderedBytes bytes) $ \() ->
-  Request (LockOrderedObject OrderedTreeLock) $ \() ->
-  Request (EraseOrderedTreeEntry extent) $ \() ->
-  Request (ClearOrderedTreeNode extent) $ \() ->
-  Request (ClearOrderedLastIfMatching extent) $ \() ->
-  Request (SetOrderedComplete extent) $ \() ->
-  Request (TestClearOrderedPending extent) $ \pending ->
-  Request (UnlockOrderedObject OrderedTreeLock) $ \() ->
-  (if pending then releasePending else Done ()) `andThen` \() ->
-  Request (LockOrderedObject RootExtentLock) $ \() ->
-  Request (RemoveRootExtentEntry extent) $ \() ->
-  Request DecrementRootOrderedCount $ \() ->
-  Request ReadRootOrderedCount $ \remaining ->
-  (if remaining == 0 then
-    Request (LockOrderedObject OrderedRootsLock) $ \() ->
-    Request RemoveOrderedRoot $ \() ->
-    Request (UnlockOrderedObject OrderedRootsLock) Done
-   else Done ()) `andThen` \() ->
-  Request (UnlockOrderedObject RootExtentLock) $ \() ->
-  Request (WakeOrderedWaiters extent) Done
-  where
-    releaseMetadata = Request IsTreeRoot $ \tree -> if tree then Done () else
-      Request (ReadOrderedEncoded extent) $ \encoded ->
-      (if encoded then Request (ReadOrderedDiskBytes extent) Done
-       else Request (ReadOrderedBounds extent) (Done . snd)) `andThen` \bytes ->
-      Request (ReadOrderedIOError extent) $ \failed ->
-      Request (ReleaseDelallocMetadata bytes failed) Done
-    releasePending = Request (LockOrderedObject TransactionLock) $ \() ->
-      Request ReadRunningTransaction $ \trans ->
-      (case trans of
-        Nothing -> Done ()
-        Just t -> Request (GetRunningTransaction t) Done) `andThen` \() ->
-      Request (UnlockOrderedObject TransactionLock) $ \() -> case trans of
-        Nothing -> Done ()
-        Just t -> Request (DecrementPendingOrdered t) $ \zero ->
-          (if zero then Request (WakePendingOrdered t) Done else Done ()) `andThen` \() ->
-          Request (PutRunningTransaction t) Done
+removeExtent extent = do
+  releaseAccounting extent
+  pending <- publishComplete extent
+  when pending dischargeTransaction
+  removeRootMembership extent
+  perform (WakeOrderedWaiters extent)
+
+-- These names expose composition; every perform remains a suspension point.
+releaseAccounting :: OrderedExtent -> Program ()
+releaseAccounting extent = do
+  perform (LockOrderedObject InodeAccountingLock)
+  perform DecrementOutstandingExtents
+  perform (UnlockOrderedObject InodeAccountingLock)
+  tree <- perform IsTreeRoot
+  unless tree $ do
+    encoded <- perform (ReadOrderedEncoded extent)
+    bytes <- if encoded then perform (ReadOrderedDiskBytes extent)
+             else snd <$> perform (ReadOrderedBounds extent)
+    failed <- perform (ReadOrderedIOError extent)
+    perform (ReleaseDelallocMetadata bytes failed)
+  (_,bytes) <- perform (ReadOrderedBounds extent)
+  perform (SubtractOrderedBytes bytes)
+
+publishComplete :: OrderedExtent -> Program Bool
+publishComplete extent = do
+  perform (LockOrderedObject OrderedTreeLock)
+  perform (EraseOrderedTreeEntry extent)
+  perform (ClearOrderedTreeNode extent)
+  perform (ClearOrderedLastIfMatching extent)
+  perform (SetOrderedComplete extent)
+  pending <- perform (TestClearOrderedPending extent)
+  perform (UnlockOrderedObject OrderedTreeLock)
+  pure pending
+
+dischargeTransaction :: Program ()
+dischargeTransaction = do
+  perform (LockOrderedObject TransactionLock)
+  trans <- perform ReadRunningTransaction
+  case trans of
+    Nothing -> pure ()
+    Just t -> perform (GetRunningTransaction t)
+  perform (UnlockOrderedObject TransactionLock)
+  case trans of
+    Nothing -> pure ()
+    Just t -> do
+      zero <- perform (DecrementPendingOrdered t)
+      when zero (perform (WakePendingOrdered t))
+      perform (PutRunningTransaction t)
+
+removeRootMembership :: OrderedExtent -> Program ()
+removeRootMembership extent = do
+  perform (LockOrderedObject RootExtentLock)
+  perform (RemoveRootExtentEntry extent)
+  perform DecrementRootOrderedCount
+  remaining <- perform ReadRootOrderedCount
+  when (remaining == 0) $ do
+    perform (LockOrderedObject OrderedRootsLock)
+    perform RemoveOrderedRoot
+    perform (UnlockOrderedObject OrderedRootsLock)
+  perform (UnlockOrderedObject RootExtentLock)

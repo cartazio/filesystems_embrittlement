@@ -359,6 +359,21 @@ andThen :: Program a -> (a -> Program b) -> Program b
 andThen (Done a) k = k a
 andThen (Request op resume) k = Request op (\a -> andThen (resume a) k)
 
+instance Functor Program where
+  fmap f p = p `andThen` (Done . f)
+
+instance Applicative Program where
+  pure = Done
+  pf <*> pa = pf `andThen` (\f -> fmap f pa)
+
+instance Monad Program where
+  (>>=) = andThen
+
+-- One explicit interaction. Do notation is substitution, not host IO;
+-- neither a bind nor a named compound operation creates an atomic region.
+perform :: Op a -> Program a
+perform op = Request op Done
+
 -- OtherErrno permits alternate representations of EIO in the existing caller.
 isIOError :: E.Errno -> Bool
 isIOError E.EIO = True

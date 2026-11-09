@@ -1,0 +1,81 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+\newcommand{\bind}{\mathbin{>\!\!>=}}
+\title{Ordered completion: executable meanings and a calculation}
+\author{Carter Schonwald}
+\date{}
+\begin{document}
+\maketitle
+\paragraph{Scope.}
+The calculation uses the single-live-extent sequentially consistent (SC)
+interpretation in \texttt{OrderedRemovalObject.hs}. It is not a Linux weak-memory
+proof. Source control follows \texttt{btrfs\_remove\_ordered\_extent} at Linux
+revision \texttt{fa4ad798f6f681031775266044ba1b0cf3c670bd}.
+
+\paragraph{Requests and their meanings.}
+For each result type $A$, let $\operatorname{Op}(A)$ be the typed interactions.
+A program is either $\operatorname{Done}(a)$ or
+$\operatorname{Request}(q,k)$ with $q:\operatorname{Op}(B)$ and
+$k:B\to\operatorname{Program}(A)$. For an admissible call, the object supplies
+an executable meaning
+\[
+ \mu(S,q)=(b,S').
+\]
+The transition rule is
+\[
+ \frac{\mu(S,q)=(b,S')}
+ {\langle S,\operatorname{Request}(q,k)\rangle
+   \xrightarrow{q/b}\langle S',k(b)\rangle}.
+\]
+An object handle selects the same current state for every alias. Duplicating a
+handle does not duplicate that state. In this restricted interpretation,
+unsupported identities and violated preconditions are rejected. An unsatisfied
+wait is outside the executable satisfied-wait clause, rather than a success.
+
+\paragraph{Composition is substitution.}
+The implementation of bind is exactly
+\begin{align*}
+ \operatorname{Done}(a)\bind f &= f(a),\\
+ \operatorname{Request}(q,k)\bind f
+   &=\operatorname{Request}(q,\lambda b.\,k(b)\bind f),
+\end{align*}
+where $\bind$ denotes \texttt{andThen}. Thus naming a compound program introduces
+no new atomic region and removes no interaction. Haskell \texttt{do} notation
+expands through these equations. Parenthesization of finite compositions is
+irrelevant: expand either side of $(p\bind f)\bind g
+=p\bind(\lambda x.f(x)\bind g)$ by the two constructors; the Request case
+reduces to the same equation on its continuations.
+
+\paragraph{Selected schedule.}
+Project state onto $(C,P,R,W)$: extent COMPLETE, transaction pending count,
+root-list membership, extent-wakeup occurrence. All other fields are retained
+by execution, including lock ownership and references. Start with
+$S_0|_{C,P,R,W}=(0,1,1,0)$ and the initialized object in the checker.
+Unfold \texttt{removeExtent}: accounting; publication; conditional transaction
+discharge; root removal; notification. Unfold publication through setting
+COMPLETE, retaining its remaining continuation $K$:
+\[
+ \langle S_0,\operatorname{removeExtent}(e)\rangle
+ \longrightarrow^* \langle S_1,K\rangle,
+ \qquad S_1|_{C,P,R,W}=(1,1,1,0).
+\]
+Insert an observer of the same live extent. Its SC satisfied-wait meaning is
+$\mu(S,\operatorname{WaitComplete}(e))=((),S)$ when $C(e)=1$. Hence it returns
+at $S_1$ without discharging the transaction obligation. Resuming $K$ gives
+\[
+ \langle S_1,K\rangle\longrightarrow^*\langle S_2,\operatorname{Done}(())\rangle,
+ \qquad S_2|_{C,P,R,W}=(1,0,0,1).
+\]
+\texttt{CheckOrderedRemoval.hs} executes this prefix/observer/suffix schedule.
+
+\paragraph{Memory qualification.}
+Linux's \texttt{set\_bit(COMPLETE)} is not itself release publication;
+\texttt{test\_bit} is not an acquire read. The subsequent
+\texttt{test\_and\_clear\_bit} on PENDING is a fully ordered RMW under the bitops
+contract. The tree lock and waitqueue lock are different synchronization
+objects. \texttt{wait\_event} may return at its initial predicate check without
+registering a waiter. The SC calculation therefore supplies neither a general
+metadata-visibility theorem nor a media-durability theorem. See
+\texttt{ordered-completion-semantics.txt} for the operation-level mechanisms
+and remaining interpretation boundaries.
+\end{document}
