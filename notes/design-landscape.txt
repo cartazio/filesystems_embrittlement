@@ -1,0 +1,131 @@
+Author: Carter Schonwald
+Date: 2026-11-09
+Purpose: evaluation of research directions, not a commitment to one encoding.
+
+CORRECTIONS THAT GOVERN THIS REVIEW
+
+Recover latent correctness conditions throughout the system, not merely at
+syscall or RPC boundaries. Minimal sufficiency is relative to an obligation,
+environment and failure/memory model. There can be incomparable sufficient
+conditions. A counterexample after dropping a conjunct shows irredundancy
+within the examined model; it does not establish a universal weakest guard.
+An unmet sufficient condition alone does not prove incorrectness.
+
+Memory systems and buses as interacting stateful objects is Carter's encoding
+hypothesis, not an agreed ontology. Its value must come from readable meanings
+and useful calculations. Shared identity, aliases, interference, event ordering
+and persistence domains must not disappear behind successor-object notation.
+Some facts may belong to relations between events/components rather than one
+object's private state. Different components may merit different calculi.
+
+DIRECTIONS AND THEIR EVIDENCE
+
+1. Semantic reference / calculational crib
+   Product: compact executable definitions, source embodiment, assumptions,
+   connections and worked derivations. Value: understand mechanisms, compare
+   implementations, guide correctness and performance work.
+   Success: a reader can derive a scoped outcome from definitions without
+   supplying hidden implementation facts. Descriptive indexing remains useful,
+   but is weaker than this calculational reference.
+   Current foothold: source-pinned caller transcriptions and ordered-extent,
+   error-observation and block-flush pieces. Missing: uniform readability and
+   explicit component boundaries; scenario-specific helper meanings remain.
+
+2. Executable account with implementation correspondence
+   Product: executable semantics plus a stated observation/failure relation to
+   a pinned implementation. Implementation-trace inclusion in the model makes
+   the model conservative for those observations; extra model traces can still
+   be spurious. Differential examples support correspondence but do not prove
+   trace inclusion. Crashes, recovery and concurrency must be in the relation
+   if claims concern them.
+   Current foothold: check_ext4_translation.py extracts original C functions
+   at a pinned revision and compiles them beside operational transcriptions.
+   Helper fixtures bound what that comparison establishes. No full Linux
+   filesystem refinement proof has been established.
+
+3. Recover conditions and obtain correctness fixes
+   Product: obligations, sufficient-condition families, their embodiment and
+   establishment/preservation by callers, counterexamples and concrete fixes.
+   Include ownership, lifetimes, local/control state, failure effects and
+   interference, not just shared flag predicates.
+   Current foothold: BtrfsLogAttachment states context-membership/reference
+   requirements in comments but accepts ordinary handles. It rechecks completion
+   under a lock before setting pending and incrementing a transaction counter.
+   These provide concrete conditions to investigate; this observation does not
+   demonstrate a Linux bug. Enforcing a recovered condition in Haskell is a
+   separate result from proving that it is sufficient and faithfully recovered.
+   Success for a kernel fix: an actual reachable violation, a justified change,
+   and a regression witness. Model errors must be repaired as model errors.
+
+4. Application protocols and backups
+   Product: meanings and recovery obligations for clients of these filesystems,
+   including failure/retry, directory updates and snapshots. This directly
+   addresses Carter's interest in preserving user data.
+   Candidate derivation: distinguish histories with the same latest fsync
+   result and buffered read but different recovery-relevant state.
+   Existing guest findings are recorded experiments, not newly rerun here;
+   injected write errors and cache eviction must not be called power-loss tests.
+
+5. Semantic regression and distinguishing experiments
+   Product: source-version/configuration comparisons, distinguishing schedules
+   and executable reproducers. A behavior difference need not be a bug.
+   Useful even without a complete formal proof: it directs attention to which
+   assumptions or outcomes changed. Keep generated outputs reproducible and
+   untracked; preserve definitions, configurations and substantive findings.
+
+6. Correctness-informed optimization and hardware investigation
+   Product: justified reorderings, batching or reduced synchronization, then
+   measurement of their actual effect. Recover necessary ordering and ownership
+   before treating an apparent barrier as redundant. A performance model is a
+   consumer of semantics, not the organizing purpose of this project.
+   Hardware/bus modeling earns expansion when it resolves a concrete ambiguity
+   in visibility, completion, persistence or independence. It need not become
+   a whole-machine simulator. Consumer-device capability remains an empirical
+   question, not something the object encoding answers.
+
+REPRESENTATION AXES, NOT COMPETING PROJECT GOALS
+
+Operational transition definitions expose local mechanisms and execution.
+Event relations can expose ordering and permitted observations without forcing
+one total schedule. Guarded interfaces can enforce established preconditions.
+Copattern/object presentation can make observations and continuing behavior
+readable. None alone supplies fidelity, sufficient conditions or shared-state
+semantics. Haskell, Agda, Lean and model checkers serve these needs; choosing a
+tool is not a prerequisite for investigating them.
+
+An especially discriminating encoding experiment would give one existing
+interaction both a component presentation and an event/ordering presentation,
+state their common observations, then derive a failure or interference case.
+Compare what assumptions each makes visible, what it hides, and whether their
+answers agree. This is a proposal, not a completed experiment or agreed redesign.
+
+NEARBY WORK: PRIMARY PROJECT PAGES / ABSTRACTS READ
+
+Ferrite: operational and axiomatic crash-consistency models, litmus tests and
+validation against implementations; a precedent for the reference/application
+directions. https://sandcat.cs.washington.edu/ferrite/
+
+Yggdrasil: specifications, implementations and consistency invariants checked
+using crash refinement; a precedent for explicit correspondence obligations,
+not an existing verification of our Linux targets.
+https://unsat.cs.washington.edu/projects/yggdrasil/
+
+SquirrelFS: persistent-memory filesystem using Rust typestate to enforce update
+ordering with Synchronous Soft Updates. Relevant to encoding recovered ordering
+conditions in an interface, but a new filesystem design rather than recovery of
+the complete latent conditions of ext4, XFS or Btrfs.
+https://arxiv.org/abs/2406.09649
+
+ASSESSMENT
+
+The semantic reference has immediate independent value. Correspondence makes
+its claims about Linux stronger; condition recovery can use it to investigate
+fixes without requiring a whole-filesystem proof first. Application protocols
+and semantic regression are independent useful outputs, not consolation prizes.
+Performance remains a legitimate consumer. These are parallel directions, not
+a mandatory reference-then-proof-then-fix pipeline.
+
+The most useful next research unit would couple one readable component meaning
+with one cross-boundary derivation and an implementation witness. That tests
+the encoding hypothesis while yielding something useful under several of the
+directions above. Choosing which example remains a research dialogue.
