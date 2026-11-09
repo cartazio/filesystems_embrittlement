@@ -27,10 +27,22 @@ The transition rule is
  {\langle S,\operatorname{Request}(q,k)\rangle
    \xrightarrow{q/b}\langle S',k(b)\rangle}.
 \]
+The meaning can also return $\operatorname{AwaitingComplete}(e)$ instead of
+an answer. Then the request and continuation remain suspended, with no return
+value and no state change. For the predicate-level wait:
+\[
+ \mu(S,\operatorname{WaitComplete}(e))=
+ \begin{cases}
+ ((),S) & C(e)=1,\\
+ \operatorname{AwaitingComplete}(e) & C(e)=0.
+ \end{cases}
+\]
+The synthetic schedule may retry the retained request against later state.
+This is not a definition of Linux task readiness or waitqueue registration.
 An object handle selects the same current state for every alias. Duplicating a
 handle does not duplicate that state. In this restricted interpretation,
 unsupported identities and violated preconditions are rejected. An unsatisfied
-wait is outside the executable satisfied-wait clause, rather than a success.
+wait is a suspended computation rather than an interpreter failure.
 
 \paragraph{Composition is substitution.}
 The implementation of bind is exactly

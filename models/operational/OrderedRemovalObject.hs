@@ -23,10 +23,23 @@ initial :: Object
 initial = Object S.empty 1 4096 True False True False True False
   1 1 False True 1 True False [] 0
 
+-- A suspended call has not returned a value. Its caller retains the request
+-- and continuation and may retry against a later state of the same object.
+data Reply a = Answer a Object | AwaitingComplete OrderedExtent
+
+-- Predicate-level wait semantics, not Linux scheduler readiness: retry is an
+-- explicit choice of the synthetic schedule. Wake alone never satisfies it.
+meaning :: Object -> Op a -> Reply a
+meaning s (WaitOrderedComplete e)
+  | e /= OrderedExtent 1 = error "unknown extent identity"
+  | complete s = Answer () s
+  | otherwise = AwaitingComplete e
+meaning s op = let (a,s') = immediateMeaning s op in Answer a s'
+
 -- Fixed context: extent 1, transaction 1, ordinary unencoded file extent.
--- 'meaning' is deliberately pure: aliases consult the same current Object.
-meaning :: Object -> Op a -> (a,Object)
-meaning s op = case op of
+-- Aliases consult this same current Object; these clauses finish immediately.
+immediateMeaning :: Object -> Op a -> (a,Object)
+immediateMeaning s op = case op of
   LockOrderedObject lock
     | S.member lock (locks s) -> error "recursive model lock"
     | otherwise -> ((),s {locks=S.insert lock (locks s)})
@@ -57,7 +70,6 @@ meaning s op = case op of
   WakeOrderedWaiters e -> extent e ((),s {extentWake=True})
   TestSetOrderedIOError e -> extent e (orderedFailed s,s {orderedFailed=True})
   RecordMappingError _ -> ((),s {publishedErrors=publishedErrors s+1})
-  WaitOrderedComplete e -> extent e $ if complete s then ((),s) else error "wait blocked"
   _ -> error "operation outside ordered-removal object"
   where
     held :: OrderedLock -> b -> b
@@ -70,13 +82,18 @@ meaning s op = case op of
     transaction t answer | t == RunningTransaction 1 = answer
                          | otherwise = error "unknown transaction identity"
 
--- Execution can stop at any request and retain its continuation. No state
--- copying is implied by obtaining another handle to the same extent.
-run :: Object -> Program a -> (a,Object)
-run s (Done a) = (a,s)
-run s (Request op k) = let (answer,s')=meaning s op in run s' (k answer)
+data Execution a = Finished a Object | Suspended OrderedExtent Object (Program a)
+
+-- A pure execution driver, with suspension as a result rather than an error.
+run :: Object -> Program a -> Execution a
+run s (Done a) = Finished a s
+run s program@(Request op k) = case meaning s op of
+  Answer answer s' -> run s' (k answer)
+  AwaitingComplete extent -> Suspended extent s program
 
 untilComplete :: Object -> Program a -> (Object,Program a)
 untilComplete s program | complete s = (s,program)
 untilComplete _ (Done _) = error "returned before publishing COMPLETE"
-untilComplete s (Request op k) = let (answer,s')=meaning s op in untilComplete s' (k answer)
+untilComplete s (Request op k) = case meaning s op of
+  Answer answer s' -> untilComplete s' (k answer)
+  AwaitingComplete _ -> error "producer suspended before publishing COMPLETE"
