@@ -100,3 +100,37 @@ can reach marking concurrently: can_finish_ordered_extent, for example, holds
 ordered_tree_lock. Caller synchronization must be composed before claiming a
 whole-kernel execution. The file observer here is error observation, not a
 complete fsync operation. Objects remain live; no crash or durability claim.
+
+I/O completion is a producer of work, not metadata completion
+-----------------------------------------------------------
+BtrfsCompletion.finishIO expands btrfs_finish_ordered_extent and its
+can_finish_ordered_extent helper. Under ordered_tree_lock it subtracts bytes,
+marks/publishes failure if needed, and on zero remaining bytes sets IO_DONE,
+conditionally wakes, and takes a worker reference. After unlocking it sets
+the inode COW_WRITE_ERROR flag for failed non-NOCOW writes, then queues the
+worker if the byte count reached zero. The worker body is not invoked here.
+The source's over-accounting path warns and clamps bytes_left to zero; the
+model preserves that branch. Valid callers must account completions correctly;
+this function does not itself exclude duplicate zero-byte completions or prove
+uniqueness of worker queueing for arbitrary invalid input sequences.
+
+New operation meanings and boundaries:
+- BytesLeft read/write: ordinary field accesses serialized by ordered_tree_lock.
+- SetOrderedIODone: atomic set_bit, unordered against other locations by itself.
+- ConditionalWakeOrdered: source misc.h cond_wake_up -> wq_has_sleeper executes
+  smp_mb before waitqueue_active and optionally wake_up. The executable object
+  records this invocation, not waiter delivery; SC already fixes memory order.
+- GetOrderedExtent: refcount_inc, lifetime accounting without publication ordering.
+- ReadOrderedNoCow: test_bit; fixed NOCOW configuration in a selected execution.
+- SetInodeCowWriteError: atomic set_bit outside ordered_tree_lock, unordered by
+  itself. It is not part of the IOERR RMW or mapping-error publication.
+- QueueOrderedWorker: initialize/enqueue work in the source, recorded as an
+  enqueue effect here. Workqueue synchronization, worker dispatch and metadata
+  effects remain to be expanded. Counting an enqueue does not execute it.
+- ReportOrderedAccountingError: diagnostic event; logging/WARN_ON_ONCE rate
+  suppression is not modeled and does not alter the byte-accounting branch.
+
+CheckOrderedIO executes two 2048-byte completions for a 4096-byte extent, with
+failure on the second. It derives mapping EIO using the shared error object,
+IO_DONE=true, COMPLETE=false, one queued worker and an unsatisfied COMPLETE
+wait. It also exercises NOCOW and the source's bad-accounting branch.

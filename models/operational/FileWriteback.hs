@@ -104,6 +104,15 @@ data Op a where
   ReadOrderedIOError :: OrderedExtent -> Op Bool
   PutOrderedExtent :: OrderedExtent -> Op ()
   TestSetOrderedIOError :: OrderedExtent -> Op Bool
+  ReadOrderedBytesLeft :: OrderedExtent -> Op Word64
+  WriteOrderedBytesLeft :: OrderedExtent -> Word64 -> Op ()
+  ReportOrderedAccountingError :: OrderedExtent -> Word64 -> Op ()
+  SetOrderedIODone :: OrderedExtent -> Op ()
+  ConditionalWakeOrdered :: OrderedExtent -> Op ()
+  GetOrderedExtent :: OrderedExtent -> Op ()
+  ReadOrderedNoCow :: OrderedExtent -> Op Bool
+  SetInodeCowWriteError :: Op ()
+  QueueOrderedWorker :: OrderedExtent -> Op ()
   LockOrderedObject :: OrderedLock -> Op ()
   UnlockOrderedObject :: OrderedLock -> Op ()
   DecrementOutstandingExtents :: Op ()

@@ -8,6 +8,28 @@ module BtrfsCompletion where
 import FileWriteback
 import qualified Errseq as E
 import Control.Monad (when, unless)
+import Data.Word (Word64)
+
+-- btrfs_finish_ordered_extent / can_finish_ordered_extent. file_offset is
+-- used only by omitted diagnostics/tracing in this source path. IO_DONE queues
+-- a worker; it neither runs that worker nor publishes ORDERED_COMPLETE.
+finishIO :: OrderedExtent -> Word64 -> Bool -> Program ()
+finishIO extent bytes uptodate = do
+  perform (LockOrderedObject OrderedTreeLock)
+  left <- perform (ReadOrderedBytesLeft extent)
+  when (bytes > left) (perform (ReportOrderedAccountingError extent bytes))
+  perform (WriteOrderedBytesLeft extent (if bytes > left then 0 else left-bytes))
+  unless uptodate (markError extent)
+  remaining <- perform (ReadOrderedBytesLeft extent)
+  when (remaining == 0) $ do
+    perform (SetOrderedIODone extent)
+    perform (ConditionalWakeOrdered extent)
+    perform (GetOrderedExtent extent)
+  perform (UnlockOrderedObject OrderedTreeLock)
+  unless uptodate $ do
+    nocow <- perform (ReadOrderedNoCow extent)
+    unless nocow (perform SetInodeCowWriteError)
+  when (remaining == 0) (perform (QueueOrderedWorker extent))
 
 markError :: OrderedExtent -> Program ()
 markError extent = do

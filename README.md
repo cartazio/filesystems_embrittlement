@@ -45,7 +45,10 @@ The inspected Linux source revision is
 ## Running models
 
 `BtrfsCompletion.hs` defines error marking and ordered-extent removal as named
-composed phases. `OrderedRemovalObject.hs` gives executable SC meanings for a
+composed phases. Its `finishIO` also defines byte completion, IO_DONE publication,
+failure reporting and worker queueing; `CheckOrderedIO.hs` demonstrates that a
+queued finalizer and IO_DONE do not satisfy a COMPLETE waiter.
+`OrderedRemovalObject.hs` gives executable SC meanings for a
 single live extent's effects; `CheckOrderedRemoval.hs` inserts an observer
 between COMPLETE publication and transaction-counter discharge, and checks
 predicate-level suspension/resumption. `OrderedErrorObject.hs` connects error

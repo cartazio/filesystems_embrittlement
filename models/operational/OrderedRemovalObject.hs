@@ -17,11 +17,14 @@ data Object = Object
   , pendingCount :: Int, transactionRefs :: Int, transactionWake :: Bool
   , inRoot :: Bool, rootCount :: Word64, rootListed :: Bool, extentWake :: Bool
   , releasedMetadata :: [(Word64,Bool)], publishedErrors :: Int
+  , bytesLeft :: Word64, ioDone :: Bool, conditionalWakeCalls :: Int
+  , extentRefs :: Int, noCow :: Bool, cowWriteError :: Bool
+  , queuedWorkers :: Int, accountingWarnings :: Int
   } deriving (Eq,Show)
 
 initial :: Object
 initial = Object S.empty 1 4096 True False True False True False
-  1 1 False True 1 True False [] 0
+  1 1 False True 1 True False [] 0 4096 False 0 1 False False 0 0
 
 -- A suspended call has not returned a value. Its caller retains the request
 -- and continuation and may retry against a later state of the same object.
@@ -40,6 +43,15 @@ meaning s op = let (a,s') = immediateMeaning s op in Answer a s'
 -- Aliases consult this same current Object; these clauses finish immediately.
 immediateMeaning :: Object -> Op a -> (a,Object)
 immediateMeaning s op = case op of
+  ReadOrderedBytesLeft e -> extent e $ held OrderedTreeLock (bytesLeft s,s)
+  WriteOrderedBytesLeft e bytes -> extent e $ held OrderedTreeLock ((),s {bytesLeft=bytes})
+  ReportOrderedAccountingError e _ -> extent e ((),s {accountingWarnings=accountingWarnings s+1})
+  SetOrderedIODone e -> extent e $ held OrderedTreeLock ((),s {ioDone=True})
+  ConditionalWakeOrdered e -> extent e ((),s {conditionalWakeCalls=conditionalWakeCalls s+1})
+  GetOrderedExtent e -> extent e ((),s {extentRefs=extentRefs s+1})
+  ReadOrderedNoCow e -> extent e (noCow s,s)
+  SetInodeCowWriteError -> ((),s {cowWriteError=True})
+  QueueOrderedWorker e -> extent e ((),s {queuedWorkers=queuedWorkers s+1})
   LockOrderedObject lock
     | S.member lock (locks s) -> error "recursive model lock"
     | otherwise -> ((),s {locks=S.insert lock (locks s)})

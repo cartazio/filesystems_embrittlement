@@ -21,12 +21,28 @@ initial = World O.initial (E.World
 -- and file observation use the existing error-object clauses. No placeholder
 -- RecordMappingError counter is used: expandErrorRecording exposes its body.
 meaning :: E.Actor -> Maybe E.FileId -> World -> Op a -> Maybe (a,World)
-meaning _ _ w op@(TestSetOrderedIOError _) = case O.meaning (extent w) op of
-  O.Answer answer object -> Just (answer,w {extent=object})
-  O.AwaitingComplete _ -> error "test-and-set unexpectedly waited"
-meaning actor file w op = do
-  (_,object,answer) <- E.evaluate actor (E.MappingId 1) file (errors w) op
-  pure (answer,w {errors=object})
+meaning actor file w op = case op of
+  ReadErrorWord -> errorObject
+  CompareExchangeError _ _ -> errorObject
+  MappingHasHost -> errorObject
+  ReadSuperblockError -> errorObject
+  CompareExchangeSuperblockError _ _ -> errorObject
+  SetLegacyEIO -> errorObject
+  SetLegacyENOSPC -> errorObject
+  ClearLegacyEIO -> errorObject
+  ClearLegacyENOSPC -> errorObject
+  ReadCursor -> errorObject
+  WriteCursor _ -> errorObject
+  LockFile -> errorObject
+  UnlockFile -> errorObject
+  RecordMappingError _ -> error "expand mapping publication before interpretation"
+  _ -> case O.meaning (extent w) op of
+    O.Answer answer object -> Just (answer,w {extent=object})
+    O.AwaitingComplete _ -> Nothing
+  where
+    errorObject = do
+      (_,object,answer) <- E.evaluate actor (E.MappingId 1) file (errors w) op
+      pure (answer,w {errors=object})
 
 -- One selected interaction, preserving the rest for a synthetic schedule.
 step :: E.Actor -> Maybe E.FileId -> World -> Program a -> Maybe (World,Program a)
