@@ -48,6 +48,10 @@ The inspected Linux source revision is
 composed phases. Its `finishIO` also defines byte completion, IO_DONE publication,
 failure reporting and worker queueing; `CheckOrderedIO.hs` demonstrates that a
 queued finalizer and IO_DONE do not satisfy a COMPLETE waiter.
+`finishIfAlreadyFailed` defines the early-IOERR finalizer branch;
+`CheckFailedFinalizer.hs` connects failed I/O to map dropping, conditional
+reservation cleanup, COMPLETE publication and reference drops. Non-IOERR entry
+returns an explicitly unhandled branch, not a successful finalization result.
 `OrderedRemovalObject.hs` gives executable SC meanings for a
 single live extent's effects; `CheckOrderedRemoval.hs` inserts an observer
 between COMPLETE publication and transaction-counter discharge, and checks

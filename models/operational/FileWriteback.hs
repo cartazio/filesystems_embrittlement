@@ -31,6 +31,7 @@ newtype OrderedExtent = OrderedExtent Word64 deriving (Eq, Ord, Show)
 newtype RunningTransaction = RunningTransaction Word64 deriving (Eq, Ord, Show)
 data OrderedLock = InodeAccountingLock | OrderedTreeLock | TransactionLock
   | RootExtentLock | OrderedRootsLock deriving (Eq, Ord, Show)
+data OrderedCleanupBit = DelallocNew | Defrag deriving (Eq, Ord, Show)
 data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
   deriving (Eq, Ord, Show)
 
@@ -113,6 +114,14 @@ data Op a where
   ReadOrderedNoCow :: OrderedExtent -> Op Bool
   SetInodeCowWriteError :: Op ()
   QueueOrderedWorker :: OrderedExtent -> Op ()
+  ReadOrderedPrealloc :: OrderedExtent -> Op Bool
+  ClearOrderedExtentBits :: OrderedExtent -> [OrderedCleanupBit] -> Op ()
+  DropOrderedExtentMaps :: OrderedExtent -> Op ()
+  ReadDiscardSync :: Op Bool
+  DiscardOrderedStorage :: OrderedExtent -> Op E.Result
+  FreeOrderedReservation :: OrderedExtent -> Op ()
+  FreeOrderedQgroupReservation :: OrderedExtent -> Op ()
+  CleanupOrderedBiocs :: OrderedExtent -> Op ()
   LockOrderedObject :: OrderedLock -> Op ()
   UnlockOrderedObject :: OrderedLock -> Op ()
   DecrementOutstandingExtents :: Op ()

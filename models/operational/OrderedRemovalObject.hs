@@ -9,6 +9,7 @@ module OrderedRemovalObject where
 import FileWriteback
 import qualified Data.Set as S
 import Data.Word (Word64)
+import LinuxResult
 
 data Object = Object
   { locks :: S.Set OrderedLock, outstanding :: Int, orderedBytes :: Word64
@@ -20,11 +21,16 @@ data Object = Object
   , bytesLeft :: Word64, ioDone :: Bool, conditionalWakeCalls :: Int
   , extentRefs :: Int, noCow :: Bool, cowWriteError :: Bool
   , queuedWorkers :: Int, accountingWarnings :: Int
+  , preallocated :: Bool, directIO :: Bool, encodedIO :: Bool, discardSync :: Bool
+  , clearedBits :: [OrderedCleanupBit], extentMapsPresent :: Bool
+  , discardResult :: Result, discards :: Int, reservationFreed :: Bool
+  , qgroupFreed :: Bool, biocsCleaned :: Bool
   } deriving (Eq,Show)
 
 initial :: Object
 initial = Object S.empty 1 4096 True False True False True False
   1 1 False True 1 True False [] 0 4096 False 0 1 False False 0 0
+  False False False False [] True (Right ()) 0 False False False
 
 -- A suspended call has not returned a value. Its caller retains the request
 -- and continuation and may retry against a later state of the same object.
@@ -39,10 +45,21 @@ meaning s (WaitOrderedComplete e)
   | otherwise = AwaitingComplete e
 meaning s op = let (a,s') = immediateMeaning s op in Answer a s'
 
--- Fixed context: extent 1, transaction 1, ordinary unencoded file extent.
+-- Fixed identities: extent 1, transaction 1; ordinary unencoded COW by default.
 -- Aliases consult this same current Object; these clauses finish immediately.
 immediateMeaning :: Object -> Op a -> (a,Object)
 immediateMeaning s op = case op of
+  ReadOrderedPrealloc e -> extent e (preallocated s,s)
+  ReadOrderedDirect e -> extent e (directIO s,s)
+  ClearOrderedExtentBits e bits -> extent e ((),s {clearedBits=clearedBits s++bits})
+  DropOrderedExtentMaps e -> extent e ((),s {extentMapsPresent=False})
+  ReadDiscardSync -> (discardSync s,s)
+  DiscardOrderedStorage e -> extent e (discardResult s,s {discards=discards s+1})
+  FreeOrderedReservation e -> extent e ((),s {reservationFreed=True})
+  FreeOrderedQgroupReservation e -> extent e ((),s {qgroupFreed=True})
+  CleanupOrderedBiocs e -> extent e ((),s {biocsCleaned=True})
+  PutOrderedExtent e -> extent e $ if extentRefs s>0
+    then ((),s {extentRefs=extentRefs s-1}) else error "reference underflow"
   ReadOrderedBytesLeft e -> extent e $ held OrderedTreeLock (bytesLeft s,s)
   WriteOrderedBytesLeft e bytes -> extent e $ held OrderedTreeLock ((),s {bytesLeft=bytes})
   ReportOrderedAccountingError e _ -> extent e ((),s {accountingWarnings=accountingWarnings s+1})
@@ -58,7 +75,7 @@ immediateMeaning s op = case op of
   UnlockOrderedObject lock -> held lock ((),s {locks=S.delete lock (locks s)})
   DecrementOutstandingExtents -> held InodeAccountingLock ((),s {outstanding=outstanding s-1})
   IsTreeRoot -> (False,s)
-  ReadOrderedEncoded e -> extent e (False,s)
+  ReadOrderedEncoded e -> extent e (encodedIO s,s)
   ReadOrderedDiskBytes e -> extent e (4096,s)
   ReadOrderedBounds e -> extent e ((0,4096),s)
   ReadOrderedIOError e -> extent e (orderedFailed s,s)

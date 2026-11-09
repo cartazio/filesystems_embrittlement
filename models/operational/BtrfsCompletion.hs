@@ -9,6 +9,46 @@ import FileWriteback
 import qualified Errseq as E
 import Control.Monad (when, unless)
 import Data.Word (Word64)
+import LinuxResult
+
+-- The early IOERR branch of btrfs_finish_one_ordered. Nothing explicitly
+-- selects the not-yet-defined metadata-success branch; it is NOT success.
+-- No transaction has been joined on this path and clear_reserved_extent=true.
+finishIfAlreadyFailed :: OrderedExtent -> Program (Maybe Result)
+finishIfAlreadyFailed extent = do
+  newDelalloc <- eligibleNewDelalloc
+  nocow <- perform (ReadOrderedNoCow extent)
+  failed <- perform (ReadOrderedIOError extent)
+  if not failed then pure Nothing else do
+    let bits = [DelallocNew | newDelalloc] ++ [Defrag | not nocow]
+    unless (null bits) (perform (ClearOrderedExtentBits extent bits))
+    markError extent
+    perform (DropOrderedExtentMaps extent)
+    noCowNow <- perform (ReadOrderedNoCow extent)
+    unless noCowNow $ do
+      prealloc <- perform (ReadOrderedPrealloc extent)
+      unless prealloc $ do
+        discard <- perform ReadDiscardSync
+        when discard $ do
+          _ <- perform (DiscardOrderedStorage extent) -- source ignores return
+          pure ()
+        perform (FreeOrderedReservation extent)
+        perform (FreeOrderedQgroupReservation extent)
+    removeExtent extent
+    perform (CleanupOrderedBiocs extent)
+    perform (PutOrderedExtent extent) -- worker reference
+    perform (PutOrderedExtent extent) -- tree reference
+    pure (Just (Left EIO))
+  where
+    eligibleNewDelalloc = do
+      nocow <- perform (ReadOrderedNoCow extent)
+      if nocow then pure False else do
+        prealloc <- perform (ReadOrderedPrealloc extent)
+        if prealloc then pure False else do
+          direct <- perform (ReadOrderedDirect extent)
+          if direct then pure False else do
+            encoded <- perform (ReadOrderedEncoded extent)
+            pure (not encoded)
 
 -- btrfs_finish_ordered_extent / can_finish_ordered_extent. file_offset is
 -- used only by omitted diagnostics/tracing in this source path. IO_DONE queues

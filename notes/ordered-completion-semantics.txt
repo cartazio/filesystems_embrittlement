@@ -134,3 +134,31 @@ CheckOrderedIO executes two 2048-byte completions for a 4096-byte extent, with
 failure on the second. It derives mapping EIO using the shared error object,
 IO_DONE=true, COMPLETE=false, one queued worker and an unsatisfied COMPLETE
 wait. It also exercises NOCOW and the source's bad-accounting branch.
+
+Finalization with IOERR already set on entry
+------------------------------------------
+finishIfAlreadyFailed defines the early-IOERR branch of inode.c
+btrfs_finish_one_ordered. It returns Nothing when that branch is not selected;
+Nothing does not mean successful metadata finalization. On this branch no
+transaction has been joined and clear_reserved_extent remains true. It clears
+the applicable DELALLOC_NEW/DEFRAG bits, marks error (idempotently), drops maps
+for the whole extent, conditionally discards and releases ordinary COW space
+and qgroup reservations, invokes removeExtent, cleans biocs, and drops the
+worker and tree references. Return is Just (Left EIO).
+
+The flags are tested in source short-circuit order; NOCOW/PREALLOC skip ordinary
+COW reservation release. Discard's return is ignored by this source path.
+DropOrderedExtentMaps and ClearOrderedExtentBits are compound helper calls,
+not claims of atomic map/tree mutation. Here they update projected state;
+their internal locks, splitting, allocation and failure behavior are not yet
+expanded. Reservation and bioc methods likewise record effects, not allocator
+or device implementation. Reference drops decrement the model count; actual
+destruction at zero remains outside this live-object interpretation.
+
+CheckFailedFinalizer retains a waiter reference, completes failed I/O, then
+executes this branch: maps are absent, COMPLETE is true, and one waiter
+reference survives worker/tree drops. Additional NOCOW, preallocation and
+discard-failure fixtures vary finalizer-entry configuration; they are branch
+checks, not evidence of dynamic flag changes during one kernel execution.
+Workqueue dispatch is supplied by this schedule, and successful metadata
+insertion and failures arising later in that insertion remain unimplemented.
