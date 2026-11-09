@@ -27,13 +27,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--filesystem", choices=["ext4", "xfs"])
+    selection.add_argument("--filesystem", choices=["ext4", "xfs", "btrfs"])
     selection.add_argument("--component", choices=["block-flush"])
     args = parser.parse_args()
     target = args.component or args.filesystem or "ext4"
     targets = {
         "ext4": ("fs/ext4/fsync.c", "ext4_sync_file", "CheckExt4.hs", "Ext4Fsync.hs", "ext4_oracle.c"),
         "xfs": ("fs/xfs/xfs_file.c", "xfs_file_fsync", "CheckXfs.hs", "XfsFsync.hs", "xfs_oracle.c"),
+        "btrfs": ("fs/btrfs/file.c", "btrfs_sync_file", "CheckBtrfsC.hs", "BtrfsFsync.hs", "btrfs_oracle.c"),
         "block-flush": ("block/blk-flush.c", "blk_insert_flush", "CheckBlockFlushC.hs", "BlockFlush.hs", "block_flush_oracle.c"),
     }
     source_path, function, check_file, model_file, oracle_file = targets[target]

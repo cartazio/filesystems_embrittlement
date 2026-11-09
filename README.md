@@ -54,10 +54,20 @@ by a successful fallback; -ENOENT from the barrier means success before the
 final cursor check. `CheckBtrfsFsync.hs` exercises these distinctions and early
 error precedence with supplied helper responses. Typecheck with
 `ghc -Wall -Werror -fno-code CheckBtrfsFsync.hs`, then `runghc
-CheckBtrfsFsync.hs`, in `models/operational/`. This is manually transcribed
-caller semantics, not yet a C differential check or a connected Btrfs object
-model. Ordered extents, log context effects and transaction implementations
-remain explicit helper boundaries.
+CheckBtrfsFsync.hs`, in `models/operational/`. Ordered extents, log context
+effects and transaction implementations remain explicit helper boundaries.
+
+The Btrfs caller also has an original-C differential check:
+`uv run scripts/maintenance/check_ext4_translation.py KERNEL_CHECKOUT
+--filesystem btrfs`. It extracts the unchanged function at the pinned revision,
+then compares ordered helper calls, scratch-buffer cleanup and return values
+with `CheckBtrfsC.hs`. Controlled environments vary Boolean branch contexts,
+logging/fallback responses and individual error-return boundaries. C assertions
+check full-file range normalization and the transaction's in-fsync flag.
+The C stubs replace helper implementations; context/list assertions and trace
+hooks are omitted. This checks caller transcription, not helper feasibility,
+concurrent behavior, or a connected Btrfs object model. The generated C and
+executable remain in ignored `.generated/btrfs-translation/`.
 
 `BioFlushMachine.hs` connects `BioFlush.flushStep` to `BlockFlushQueue` for
 empty, unchained BIOs on one device. Submission applies the existing filter
