@@ -44,6 +44,21 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BtrfsFsync.hs` defines the pinned `btrfs_sync_file` caller, including its
+full-file range, direct-I/O lock convention, two ordered-write starts,
+full/zoned versus fast waiting, COW-error handling, log decisions, transaction
+fallback, cleanup and final writeback-error observation. Zoned waiting does
+not set `full_sync`: a later fallback still ends the handle, waits again, and
+attaches through the transaction barrier. Logging failures can be superseded
+by a successful fallback; -ENOENT from the barrier means success before the
+final cursor check. `CheckBtrfsFsync.hs` exercises these distinctions and early
+error precedence with supplied helper responses. Typecheck with
+`ghc -Wall -Werror -fno-code CheckBtrfsFsync.hs`, then `runghc
+CheckBtrfsFsync.hs`, in `models/operational/`. This is manually transcribed
+caller semantics, not yet a C differential check or a connected Btrfs object
+model. Ordered extents, log context effects and transaction implementations
+remain explicit helper boundaries.
+
 `BioFlushMachine.hs` connects `BioFlush.flushStep` to `BlockFlushQueue` for
 empty, unchained BIOs on one device. Submission applies the existing filter
 and request policy; queue completion ends the corresponding BIO and signals
