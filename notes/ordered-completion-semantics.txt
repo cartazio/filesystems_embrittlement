@@ -231,7 +231,7 @@ The syscall wrapper itself is source-inspected, not interpreted here. No
 concurrent close/replacement, lazytime update, scheduler implementation or
 Linux weak-memory execution is included. In particular, the worker must remain
 undispatched until the second caller has obtained its traversal reference;
-finishing the worker before lookup is a different schedule requiring analysis.
+the alternative schedule below dispatches it before lookup instead.
 
 Source anchors: file.c btrfs_sync_file, lines1637-1656 at the pinned revision;
 ordered-data.c btrfs_get_ordered_extents_for_logging, lines1024-1045, and
@@ -241,3 +241,35 @@ helper-level projections with no interleaving inside them in this witness.
 The capture assumes LOGGED is clear and log_list empty; those fields are not
 represented by the single-extent object. The lock projection records inode
 lock ownership only, not full rwsem contention or mmap locking semantics.
+
+Finalization before lookup, with a surviving log-context reference
+----------------------------------------------------------------
+The checker also pauses the second caller immediately before LookupFirstOrdered,
+after context capture and COW flag consumption. There are three references:
+tree, worker and context. It executes the same failed finalizer, which removes
+the tree entry and releases tree/worker references. One context reference
+survives. Resuming the exact retained request returns no extent from lookup.
+Ordered waiting therefore returns success without reading that object's IOERR.
+The object is alive and failed, but absent from this traversal's search domain.
+
+file.c skip_inode_logging (1491-1513) has two success conditions. Each is false
+with a nonempty context and NEEDS_FULL_SYNC clear, independent of inode log and
+transaction-generation values. The caller therefore proceeds to InitScratch.
+UnexpandedLogging retains the state/request/continuation at that boundary;
+it is neither blocking nor a successful fsync return. Logging/transaction
+semantics must be composed to determine the eventual result.
+
+The map fixture is restricted to a map wholly inside the failed extent range.
+This matters: extent_map.c btrfs_drop_extent_map_range can set NEEDS_FULL_SYNC
+when a modified map crosses the drop boundary and a required split cannot be
+allocated; a split insertion logic-error branch can also set it. The boolean
+map-presence projection does not implement those branches. For the contained
+map fixture, the source jumps directly to removal and does not set that flag.
+No general claim that failed finalization preserves NEEDS_FULL_SYNC is made.
+
+Source inspection also found that tree-log.c btrfs_log_changed_extents' tail removes
+each log-context entry, sets ORDERED_LOGGED, conditionally adds a transaction
+pending obligation if not COMPLETE, and drops the reference. This is a next
+composition target, not an implemented logging result. Its earlier extent-map,
+checksum and metadata operations must be accounted for before inferring fsync
+success from the absence of an IOERR test in that tail.

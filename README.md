@@ -60,6 +60,9 @@ worker explicitly. The checker also establishes that the first full fsync
 leaves exactly the standalone observer's modeled object state, then feeds that
 state into the second fsync: EIO twice without a new write or error publication.
 This is an SC caller composition, not a kernel execution or a weak-memory proof.
+Moving finalization before traversal lookup instead reaches logging: the
+extent has left the tree but remains alive through the log-context reference.
+The checker retains that unexpanded continuation and does not invent its result.
 
 `BtrfsCompletion.hs` defines error marking and ordered-extent removal as named
 composed phases. Its `finishIO` also defines byte completion, IO_DONE publication,

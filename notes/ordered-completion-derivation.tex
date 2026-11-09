@@ -153,4 +153,24 @@ two error results through different observation mechanisms, not two errseq
 deliveries. Equality here concerns the modeled objects only. The syscall
 wrapper was source-inspected; descriptor lifetime, lazytime work, scheduling
 and Linux weak-memory semantics are not interpreted by this calculation.
+
+\paragraph{Moving the worker before lookup.}
+Start the second caller at $S_a$ again, but pause before ordered-tree lookup.
+Context capture has added one reference; the COW flag has been consumed:
+\[
+ (Q,E,C,N,T,L)=(0,1,0,3,1,1),
+\]
+where $T$ denotes ordered-tree membership and $L$ log-context membership.
+Run the failed finalizer before answering the lookup request:
+\[
+ (0,1,0,3,1,1)\longrightarrow^*(0,1,1,1,0,1).
+\]
+Lookup now returns no extent, although the context still owns the failed
+object. Ordered waiting returns success. With $L=1$ and NEEDS\_FULL\_SYNC clear,
+both clauses of \texttt{skip\_inode\_logging} are false, so the caller reaches
+logging initialization. The interpreter retains that unexpanded continuation;
+no final fsync result follows yet. The fixture's extent map is wholly contained
+in the failed range, excluding boundary-split failures that can set the
+full-sync flag. Object lifetime, tree membership and context membership are
+distinct state components in this calculation.
 \end{document}
