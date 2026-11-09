@@ -44,6 +44,25 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BlockFlushQueue.hs` adds a queue-role projection of `blk-flush.c`'s two
+lists: pending members, the running flush batch, and sequenced data in flight.
+It reuses `BlockFlush` phase transitions. A flush batch can serve one request's
+preflush and another's postflush; a failed shared flush terminates both at their
+respective phases. Completion marks the running batch idle before advancing
+its members, and each member can kick the next batch inside that same locked
+transition. The 5*HZ threshold is a jiffies comparison at kick sites, not an
+invented autonomous timer. The model takes that threshold as a parameter.
+Typecheck `CheckBlockFlushQueue.hs` with `ghc -Wall -Werror -fno-code`, then
+run it with `runghc`, from `models/operational/`. Checks cover mixed-phase
+failure fanout, data failure, deadline deferral, wrap comparison, and a new
+flush issued between two old batch members' endings. These are source-derived
+component witnesses, not a differential C or exhaustive concurrency check.
+Effects describe queueing and ending requests, not physical dispatch or
+persistence. Request references/tags, driver/failfast flag propagation and BIO
+restoration remain outside this projection; `finishFlush` accepts the status
+after the final-reference path has applied the saved status. Connection to
+the BIO interpreter remains unfinished.
+
 `BioFlush.hs` connects ext4's device flush and XFS's file-data-target flush to
 the `blkdev_issue_flush`/`bio_await` wrapper: initialize an empty preflush BIO,
 initialize its completion, install private data/callback, set SYNC, submit,
@@ -58,8 +77,9 @@ remain outside that witness. Typecheck before running it with `runghc`.
 POSTFLUSH selection and phase completion behavior from the pinned block layer.
 It distinguishes immediate completion, direct data dispatch, data followed by
 postflush, and requests consumed by flush sequencing. A phase failure ends the
-sequence instead of executing later phases. Shared queue batching, tag lifetime,
-and actual device persistence are not implemented by this component yet.
+sequence instead of executing later phases. Shared batching is represented
+separately in `BlockFlushQueue`; tag lifetime and actual device persistence
+remain unresolved.
 Typecheck and run `CheckBlockFlush.hs` from `models/operational/`. The original
 `blk_insert_flush` C body is also checked against the model's disposition,
 driver flags, initial sequence mask, data-in-flight increment and immediate
