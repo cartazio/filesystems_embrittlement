@@ -1,0 +1,74 @@
+Author: Carter Schonwald
+Source revision: fa4ad798f6f681031775266044ba1b0cf3c670bd
+
+Meaning and interpretation
+--------------------------
+BtrfsCompletion.removeExtent expands the removal call into interactions.
+OrderedRemovalObject.meaning supplies executable clauses for those interactions
+in a single-live-extent SC interpretation. Object identity is OrderedExtent 1;
+another handle to 1 addresses the same current state, not a separate copy.
+Invalid handles and violated preconditions are errors in this interpreter.
+Its WaitOrderedComplete clause is executable for an already-complete extent;
+an unsatisfied wait reports blocked and is not a sleeping-thread implementation.
+
+Linux memory mechanisms (not interchangeable with the SC interpretation)
+-----------------------------------------------------------------------
+Source: fs/btrfs/ordered-data.c, btrfs_remove_ordered_extent,
+btrfs_mark_ordered_extent_error, btrfs_start_ordered_extent_nowriteback.
+API ordering: Documentation/atomic_bitops.txt, Documentation/atomic_t.txt,
+Documentation/core-api/refcount-vs-atomic.rst; include/linux/wait.h and
+kernel/sched/wait.c. All paths refer to the revision above.
+
+SetOrderedComplete: set_bit on entry->flags. Atomic RMW, no ordering guarantee
+against other locations from this primitive alone; it is not a release store.
+TestClearOrderedPending: test_and_clear_bit on the same flags word. Atomic,
+returns the prior bit, fully ordered under the documented bitops contract.
+TestSetOrderedIOError: test_and_set_bit, same fully ordered class; only the
+first marker calls mapping_set_error. The mapping publication is a separate
+compound operation, already expanded elsewhere in FileWriteback.
+ReadOrderedIOError: test_bit, unordered; not test_bit_acquire.
+WaitOrderedComplete: wait_event(test_bit(COMPLETE)). Initial predicate check
+can return without registering or acquiring the waitqueue lock. The slow path
+registers under that lock, sets task state, rechecks and schedules/rechecks.
+A wakeup is not the predicate, nor does every successful wait execute wakeup
+synchronization. This interpreter only supplies the SC satisfied-predicate case.
+LockOrderedObject/UnlockOrderedObject: spin lock acquire/release at the named
+Linux lock. Different lock names denote different objects. Protected tree/list
+updates are compound C operations, not hardware atomic transactions. The SC
+projection exposes only their modeled membership effects.
+DecrementPendingOrdered: atomic_dec_and_test, fully ordered RMW; result says
+whether the new count is zero. WakePendingOrdered is a separate interaction.
+GetRunningTransaction: refcount_inc under trans_lock; reference acquisition
+preserves lifetime, but refcount_inc itself supplies no publication ordering.
+PutRunningTransaction: compound helper; lifetime/freeing behavior unresolved.
+Bounds/encoded/root identity: fixed inputs in this interpreter; concurrent
+mutation and initialization/publication of these fields are outside its scope.
+Accounting helpers: executable projected counts/logs here, not definitions of
+the allocator, percpu counters, or metadata-reservation implementations.
+WakeOrderedWaiters: projected notification flag here, not scheduler semantics.
+No operation in this interpretation establishes media persistence.
+
+Calculation for the chosen schedule
+-----------------------------------
+Let C=COMPLETE, P=transaction pending count, R=root membership, W=extent wake.
+The selected initial state has (C,P,R,W)=(false,1,true,false), live references,
+one pending extent, and no competing mutations. Source control expands as:
+  erase inode-tree entry; clear node/cache; set C; test-clear PENDING;
+  unlock tree; acquire transaction reference; decrement P; possibly wake trans;
+  release reference; remove root membership; decrement root count; wake extent.
+
+By the SC clauses, the prefix ending at set C yields
+  (false,1,true,false) -> (true,1,true,false).
+Schedule an observer whose handle names the same extent. Its wait predicate
+reads C=true, returns (), and leaves that tuple unchanged. Resume the retained
+removal continuation: the selected terminal tuple is (true,0,false,true).
+CheckOrderedRemoval executes precisely this prefix/observer/suffix calculation.
+This is an SC witness, not an LKMM proof of all visibility implications.
+
+Parametric accounting, with no new attachments or transaction replacement:
+for n initial obligations and d successful pending-counter decrements,
+P=n-d. Publishing COMPLETE does not change d. Thus publishing completion for
+an extent need not discharge its obligation in that same transition. This
+equation requires balanced, unique decrements; it is not assumed for arbitrary
+faulty calls or a changing running transaction. No claim that C publishes all
+prior metadata to an unordered observer follows from this accounting equation.

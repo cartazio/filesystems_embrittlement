@@ -28,6 +28,9 @@ newtype Device = Device Word64 deriving (Eq, Ord, Show)
 newtype Bio = Bio Word64 deriving (Eq, Ord, Show)
 newtype Completion = Completion Word64 deriving (Eq, Ord, Show)
 newtype OrderedExtent = OrderedExtent Word64 deriving (Eq, Ord, Show)
+newtype RunningTransaction = RunningTransaction Word64 deriving (Eq, Ord, Show)
+data OrderedLock = InodeAccountingLock | OrderedTreeLock | TransactionLock
+  | RootExtentLock | OrderedRootsLock deriving (Eq, Ord, Show)
 data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
   deriving (Eq, Ord, Show)
 
@@ -100,6 +103,30 @@ data Op a where
   WaitOrderedComplete :: OrderedExtent -> Op ()
   ReadOrderedIOError :: OrderedExtent -> Op Bool
   PutOrderedExtent :: OrderedExtent -> Op ()
+  TestSetOrderedIOError :: OrderedExtent -> Op Bool
+  LockOrderedObject :: OrderedLock -> Op ()
+  UnlockOrderedObject :: OrderedLock -> Op ()
+  DecrementOutstandingExtents :: Op ()
+  IsTreeRoot :: Op Bool
+  ReadOrderedEncoded :: OrderedExtent -> Op Bool
+  ReadOrderedDiskBytes :: OrderedExtent -> Op Word64
+  ReleaseDelallocMetadata :: Word64 -> Bool -> Op ()
+  SubtractOrderedBytes :: Word64 -> Op ()
+  EraseOrderedTreeEntry :: OrderedExtent -> Op ()
+  ClearOrderedTreeNode :: OrderedExtent -> Op ()
+  ClearOrderedLastIfMatching :: OrderedExtent -> Op ()
+  SetOrderedComplete :: OrderedExtent -> Op ()
+  TestClearOrderedPending :: OrderedExtent -> Op Bool
+  ReadRunningTransaction :: Op (Maybe RunningTransaction)
+  GetRunningTransaction :: RunningTransaction -> Op ()
+  DecrementPendingOrdered :: RunningTransaction -> Op Bool
+  WakePendingOrdered :: RunningTransaction -> Op ()
+  PutRunningTransaction :: RunningTransaction -> Op ()
+  RemoveRootExtentEntry :: OrderedExtent -> Op ()
+  DecrementRootOrderedCount :: Op ()
+  ReadRootOrderedCount :: Op Word64
+  RemoveOrderedRoot :: Op ()
+  WakeOrderedWaiters :: OrderedExtent -> Op ()
   ReadInodeLogItem :: Op (Maybe InodeLogItem)
   LockInodeLogItem :: InodeLogItem -> Op ()
   UnlockInodeLogItem :: InodeLogItem -> Op ()
