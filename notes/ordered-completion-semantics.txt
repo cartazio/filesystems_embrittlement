@@ -318,3 +318,38 @@ COMPLETE and clear PENDING. A failed completed extent can therefore be released
 by this tail without an IOERR test. This is a local source fact, not proof of a
 successful whole-fsync retry: the inode/dentry/log-sync/transaction composition
 still needs executable meanings.
+
+Control state is part of the accounting state
+---------------------------------------------
+For one extent and one fixed transaction with no other contributors, PENDING
+is not always equal to pending_ordered. The attachment tail sets the bit and
+then increments the counter under ordered_tree_lock. Removal clears the bit
+under that lock, retains its old value in the local variable pending, unlocks,
+and decrements the transaction counter later. These are separate source steps.
+
+Let P be the bit (0/1), N the counter, A indicate attachment between setting
+P and incrementing N, and D indicate removal after clearing a true P but before
+decrementing N. A and D describe program-control/local-variable state, not
+additional Linux fields. Under balanced attachment/removal, fixed transaction,
+no competing contributors, and the non-NULL transaction discharge branch:
+  N = P - A + D.
+The source-step accounting is:
+  initial                 (P,N,A,D) = (0,0,0,0)
+  attachment sets P                    (1,0,1,0)
+  attachment increments N              (1,1,0,0)
+  removal clears P, retains true       (0,1,0,1)
+  removal decrements N                 (0,0,0,0).
+Publishing COMPLETE is a separate step and does not itself change this
+accounting equation. The shared tree lock excludes removal in the attachment
+gap; it does not make the two attachment instructions one hardware operation.
+If removal wins the lock first, attachment's second COMPLETE check skips
+setting P and incrementing N. That path leaves all four accounting values zero.
+
+This is a source-level SC accounting derivation, not an LKMM visibility proof.
+The actual transaction counter aggregates extents, so the one-extent equation
+requires summing contributions for the general case. Filesystem-error recovery
+with a missing running transaction is outside this equation's premises.
+The existing Program continuation carries removal's local pending Boolean;
+projecting it away would omit a live obligation. A strict API founded on
+N=P at every step would reject source-permitted intermediate states. The
+appropriate state includes the relevant control positions and locals.
