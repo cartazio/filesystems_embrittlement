@@ -44,6 +44,22 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BioFlushMachine.hs` connects `BioFlush.flushStep` to `BlockFlushQueue` for
+empty, unchained BIOs on one device. Submission applies the existing filter
+and request policy; queue completion ends the corresponding BIO and signals
+its installed completion object. Waiting is disabled until notification, then
+consumes it before reading status. `CheckBioFlushMachine.hs` drives three
+callers: one flush completes successfully, then a shared flush fails for the
+other two; the latter callers cannot resume after the first completion. It
+also checks inline no-cache completion. Typecheck with
+`ghc -Wall -Werror -fno-code CheckBioFlushMachine.hs`, then run with `runghc`
+from `models/operational/`. This is a composed witness, not exhaustive graph
+exploration. Submission validation/allocation succeed, objects stay live,
+memory is SC, and completion callback effects are folded into the queue's
+locked transition. Reentrant cached-device completion during submission is
+not separately exposed. Device completion is still an external action;
+physical persistence and the general data-BIO path are unresolved.
+
 `BlockFlushQueue.hs` adds a queue-role projection of `blk-flush.c`'s two
 lists: pending members, the running flush batch, and sequenced data in flight.
 It reuses `BlockFlush` phase transitions. A flush batch can serve one request's
@@ -60,8 +76,8 @@ component witnesses, not a differential C or exhaustive concurrency check.
 Effects describe queueing and ending requests, not physical dispatch or
 persistence. Request references/tags, driver/failfast flag propagation and BIO
 restoration remain outside this projection; `finishFlush` accepts the status
-after the final-reference path has applied the saved status. Connection to
-the BIO interpreter remains unfinished.
+after the final-reference path has applied the saved status. Its restricted
+connection to empty BIOs is implemented in `BioFlushMachine` above.
 
 `ExploreBlockFlushQueue.hs` explores all enabled insertion and completion
 choices for two one-shot requests across preflush/data/postflush request
