@@ -11,6 +11,7 @@ import Data.Bits (shiftR)
 import Data.Word (Word32, Word64)
 import qualified Ext4Fsync as E
 import qualified XfsFsync as X
+import qualified BtrfsFsync as T
 import qualified Errseq as ES
 import qualified BlockFlush as B
 
@@ -26,6 +27,7 @@ newtype CilContext = CilContext Word64 deriving (Eq, Ord, Show)
 newtype Device = Device Word64 deriving (Eq, Ord, Show)
 newtype Bio = Bio Word64 deriving (Eq, Ord, Show)
 newtype Completion = Completion Word64 deriving (Eq, Ord, Show)
+newtype OrderedExtent = OrderedExtent Word64 deriving (Eq, Ord, Show)
 data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
   deriving (Eq, Ord, Show)
 
@@ -86,6 +88,18 @@ data Op a where
   ClearLegacyENOSPC :: Op ()
   Ext4Call :: E.Call a -> Op a
   XfsCall :: X.Call a -> Op a
+  BtrfsCall :: T.Call a -> Op a
+  StartBlockPlug :: Op ()
+  FinishBlockPlug :: Op ()
+  BtrfsFdatawrite :: Range -> Op E.Result
+  MappingFdatawait :: Range -> Op E.Result
+  LookupFirstOrdered :: Word64 -> Op (Maybe OrderedExtent)
+  ReadOrderedBounds :: OrderedExtent -> Op (Word64,Word64)
+  ReadOrderedDirect :: OrderedExtent -> Op Bool
+  MappingFdatawrite :: Range -> Op E.Result
+  WaitOrderedComplete :: OrderedExtent -> Op ()
+  ReadOrderedIOError :: OrderedExtent -> Op Bool
+  PutOrderedExtent :: OrderedExtent -> Op ()
   ReadInodeLogItem :: Op (Maybe InodeLogItem)
   LockInodeLogItem :: InodeLogItem -> Op ()
   UnlockInodeLogItem :: InodeLogItem -> Op ()
@@ -355,3 +369,9 @@ expandXfs range (X.Await X.WriteAndWaitRange resume) =
   writeAndWait range `andThen` (expandXfs range . resume)
 expandXfs range (X.Await op resume) =
   Request (XfsCall op) (expandXfs range . resume)
+
+expandBtrfs :: T.Step -> Program E.Result
+expandBtrfs (T.Returned result) = Done result
+expandBtrfs (T.Await T.CheckAndAdvanceWritebackError resume) =
+  Request ObserveError (expandBtrfs . resume)
+expandBtrfs (T.Await op resume) = Request (BtrfsCall op) (expandBtrfs . resume)

@@ -44,6 +44,21 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BtrfsOrdered.hs` expands the Btrfs caller's ordered-write start and ordered
+range wait into the shared `FileWriteback.Program`. Use `expandOrdered .
+expandBtrfs` to compose them; final file-error observation also uses the common
+`ObserveError` interaction. The range definition specializes to fsync's whole
+file. It preserves plug cleanup, immediate return on initial submission error,
+continued ordered-extent traversal after mapping writeback errors, per-extent
+COMPLETE waits and IOERR checks, and writeback-error return precedence. Direct
+extents skip the additional per-extent writeback start. That additional start's
+return is discarded by the source. Lookup/refcount effects, write submission,
+mapping error consumption and the COMPLETE producer remain open interactions.
+`CheckBtrfsOrdered.hs` checks these branches with two supplied extents and the
+caller expansion. Typecheck with `ghc -Wall -Werror -fno-code
+CheckBtrfsOrdered.hs`, then run it with `runghc` in `models/operational/`.
+These are controlled witnesses, not an expanded-helper C comparison.
+
 `BtrfsFsync.hs` defines the pinned `btrfs_sync_file` caller, including its
 full-file range, direct-I/O lock convention, two ordered-write starts,
 full/zoned versus fast waiting, COW-error handling, log decisions, transaction
