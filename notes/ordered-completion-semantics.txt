@@ -162,3 +162,23 @@ discard-failure fixtures vary finalizer-entry configuration; they are branch
 checks, not evidence of dynamic flag changes during one kernel execution.
 Workqueue dispatch is supplied by this schedule, and successful metadata
 insertion and failures arising later in that insertion remain unimplemented.
+
+Mapping writeback wait versus file error observation
+--------------------------------------------------
+FileWriteback.mappingFdatawait expands mm/filemap.c filemap_fdatawait_range:
+wait on the range, then filemap_check_errors. checkMappingErrors checks ENOSPC
+then EIO, each with a separate test_bit followed conditionally by an atomic
+test_and_clear_bit. EIO overrides ENOSPC in the return. Preliminary reads are
+unordered; the returning RMWs are fully ordered. Neither operation touches the
+file's errseq cursor. They operate on mapping-wide flags, shared by observers.
+The existing observeError consumes per-file errseq and also clears both flags.
+
+CheckMappingErrors derives the asymmetry from the shared error object:
+  publish EIO; mapping check -> EIO; file check -> EIO;
+  publish EIO; file check -> EIO; mapping check -> 0.
+It also places a competing clearer between the preliminary flag read and its
+test-and-clear: seeing the flag true does not reserve that error for the reader.
+The range fixture has no pending folios; this check tests error observation,
+not writeback completion. expandMappingWait exposes WaitRange so the existing
+folio/wait definitions can subsequently be substituted without changing the
+error-check definition. No whole-fsync outcome follows from this alone.

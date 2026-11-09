@@ -44,6 +44,12 @@ The inspected Linux source revision is
 
 ## Running models
 
+`FileWriteback.expandMappingWait` expands mapping-wide writeback waits into
+range waiting followed by mapping flag consumption. `CheckMappingErrors.hs`
+calculates the distinction from per-file errseq observation, EIO-over-ENOSPC
+precedence, and a competing flag clearer. Its range is an empty-writeback
+fixture; the check does not substitute for folio completion semantics.
+
 `BtrfsCompletion.hs` defines error marking and ordered-extent removal as named
 composed phases. Its `finishIO` also defines byte completion, IO_DONE publication,
 failure reporting and worker queueing; `CheckOrderedIO.hs` demonstrates that a

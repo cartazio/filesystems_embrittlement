@@ -32,6 +32,7 @@ newtype RunningTransaction = RunningTransaction Word64 deriving (Eq, Ord, Show)
 data OrderedLock = InodeAccountingLock | OrderedTreeLock | TransactionLock
   | RootExtentLock | OrderedRootsLock deriving (Eq, Ord, Show)
 data OrderedCleanupBit = DelallocNew | Defrag deriving (Eq, Ord, Show)
+data MappingErrorFlag = MappingEIO | MappingENOSPC deriving (Eq, Ord, Show)
 data IclogState = Active | WantSync | Syncing | DoneSync | Callback | Dirty
   deriving (Eq, Ord, Show)
 
@@ -90,6 +91,8 @@ data Op a where
   UnlockFile :: Op ()
   ClearLegacyEIO :: Op ()
   ClearLegacyENOSPC :: Op ()
+  ReadMappingErrorFlag :: MappingErrorFlag -> Op Bool
+  TestClearMappingErrorFlag :: MappingErrorFlag -> Op Bool
   Ext4Call :: E.Call a -> Op a
   XfsCall :: X.Call a -> Op a
   BtrfsCall :: T.Call a -> Op a
@@ -391,6 +394,30 @@ instance Monad Program where
 -- neither a bind nor a named compound operation creates an atomic region.
 perform :: Op a -> Program a
 perform op = Request op Done
+
+-- mm/filemap.c filemap_check_errors: the preliminary read and atomic
+-- test-and-clear are distinct interactions. A competing clearer can win.
+-- These mapping-wide flags are not the per-file errseq cursor.
+checkMappingErrors :: Program E.Result
+checkMappingErrors = do
+  noSpace <- consume MappingENOSPC
+  io <- consume MappingEIO
+  pure (if io then Left E.EIO else if noSpace then Left E.ENOSPC else Right ())
+  where
+    consume flag = do
+      present <- perform (ReadMappingErrorFlag flag)
+      if present then perform (TestClearMappingErrorFlag flag) else pure False
+
+mappingFdatawait :: Range -> Program E.Result
+mappingFdatawait range = do
+  perform (WaitRange range)
+  checkMappingErrors
+
+expandMappingWait :: Program a -> Program a
+expandMappingWait (Done a) = Done a
+expandMappingWait (Request (MappingFdatawait range) k) =
+  mappingFdatawait range >>= (expandMappingWait . k)
+expandMappingWait (Request op k) = Request op (expandMappingWait . k)
 
 -- OtherErrno permits alternate representations of EIO in the existing caller.
 isIOError :: E.Errno -> Bool

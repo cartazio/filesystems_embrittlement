@@ -69,6 +69,12 @@ evaluate actor mid fileContext w op = case op of
   F.SetLegacyENOSPC -> result "set legacy ENOSPC" (putMapping (m {legacyENOSPC = True})) ()
   F.ClearLegacyEIO -> result "clear legacy EIO" (putMapping (m {legacyEIO = False})) ()
   F.ClearLegacyENOSPC -> result "clear legacy ENOSPC" (putMapping (m {legacyENOSPC = False})) ()
+  F.ReadMappingErrorFlag F.MappingEIO -> result "read legacy EIO" w (legacyEIO m)
+  F.ReadMappingErrorFlag F.MappingENOSPC -> result "read legacy ENOSPC" w (legacyENOSPC m)
+  F.TestClearMappingErrorFlag F.MappingEIO -> result "test-clear legacy EIO"
+    (putMapping (m {legacyEIO=False})) (legacyEIO m)
+  F.TestClearMappingErrorFlag F.MappingENOSPC -> result "test-clear legacy ENOSPC"
+    (putMapping (m {legacyENOSPC=False})) (legacyENOSPC m)
   F.ReadCursor -> result "read cursor" w (cursor f)
   F.WriteCursor value -> owned $ result "write cursor" (putFile (f {cursor = value})) ()
   F.LockFile | lockOwner f == Nothing ->

@@ -31,6 +31,8 @@ meaning actor file w op = case op of
   SetLegacyENOSPC -> errorObject
   ClearLegacyEIO -> errorObject
   ClearLegacyENOSPC -> errorObject
+  ReadMappingErrorFlag _ -> errorObject
+  TestClearMappingErrorFlag _ -> errorObject
   ReadCursor -> errorObject
   WriteCursor _ -> errorObject
   LockFile -> errorObject
