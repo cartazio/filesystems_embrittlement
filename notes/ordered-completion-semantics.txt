@@ -182,3 +182,43 @@ The range fixture has no pending folios; this check tests error observation,
 not writeback completion. expandMappingWait exposes WaitRange so the existing
 folio/wait definitions can subsequently be substituted without changing the
 error-check definition. No whole-fsync outcome follows from this alone.
+
+Composed fsync failure calculation
+---------------------------------
+CheckBtrfsFailureComposition joins the caller, ordered traversal, mapping/file
+error objects and failed finalizer. Initial I/O failure is computed by finishIO;
+it leaves IOERR and COW_WRITE_ERROR set, COMPLETE clear and two references
+(tree and worker). The selected extent is unlogged ordinary buffered COW at
+offset zero, on a non-zoned inode without NEEDS_FULL_SYNC. There are no remaining
+dirty/writeback folios; submission and range-wait helpers therefore succeed.
+
+Without another observer, fsync captures a log-context reference, consumes the
+mapping EIO, releases that reference and returns EIO. Final file observation
+also consumes errseq EIO. COMPLETE remains clear, maps remain present and the
+tree/worker references remain. The scheduled worker has not run yet.
+
+With an intervening observeError on the same FileId, both mapping legacy flags
+and that file's error cursor are consumed before fsync begins. Fsync captures
+the log-context reference, gets mapping success, clears COW_WRITE_ERROR, then
+enters ordered waiting. Lookup takes another reference: four now remain. The
+COMPLETE predicate suspends while the inode lock and context are retained.
+Dispatch the failed finalizer: it drops maps, publishes COMPLETE, discharges
+the modeled accounting and drops tree/worker references. Resume the caller:
+the retained extent's IOERR yields EIO; traversal and context release drop the
+last two references. Final file observation has no fresh error and preserves
+the earlier EIO. Destruction at reference count zero is not interpreted.
+
+Thus equal EIO responses occur at different cleanup states. This result does
+not require error observation to repair data or to republish an already marked
+extent error. It follows by composing existing meanings, not by supplying EIO
+as a helper response. The observer is an error-object operation, not an entire
+second fsync syscall; syscall reachability is not proved by this schedule.
+
+Source anchors: file.c btrfs_sync_file, lines1637-1656 at the pinned revision;
+ordered-data.c btrfs_get_ordered_extents_for_logging, lines1024-1045, and
+btrfs_lookup_first_ordered_extent, lines1053 onward; tree-log.c
+btrfs_release_log_ctx_extents, lines3248-3258. Log capture/release and lookup are
+helper-level projections with no interleaving inside them in this witness.
+The capture assumes LOGGED is clear and log_list empty; those fields are not
+represented by the single-extent object. The lock projection records inode
+lock ownership only, not full rwsem contention or mmap locking semantics.

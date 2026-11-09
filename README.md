@@ -50,6 +50,15 @@ calculates the distinction from per-file errseq observation, EIO-over-ENOSPC
 precedence, and a competing flag clearer. Its range is an empty-writeback
 fixture; the check does not substitute for folio completion semantics.
 
+`CheckBtrfsFailureComposition.hs` connects the Btrfs fsync caller, ordered
+waiting, error objects and failed finalizer in two selected schedules. With a
+mapping error available, fsync returns EIO before finalization; if an intervening
+observer consumes it, the COW-error flag instead forces a COMPLETE wait and the
+extent's IOERR still produces EIO after map cleanup. The fixture has no remaining
+dirty/writeback folios, uses one unlogged ordinary COW extent, and schedules the
+worker explicitly. This is an SC composition, not a kernel execution or a claim
+that every error-observer schedule is reachable through a particular syscall.
+
 `BtrfsCompletion.hs` defines error marking and ordered-extent removal as named
 composed phases. Its `finishIO` also defines byte completion, IO_DONE publication,
 failure reporting and worker queueing; `CheckOrderedIO.hs` demonstrates that a

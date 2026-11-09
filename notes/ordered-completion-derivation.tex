@@ -90,4 +90,49 @@ registering a waiter. The SC calculation therefore supplies neither a general
 metadata-visibility theorem nor a media-durability theorem. See
 \texttt{ordered-completion-semantics.txt} for the operation-level mechanisms
 and remaining interpretation boundaries.
+\paragraph{Composed failure calculation.}
+Compose the error objects with the fsync caller, as implemented in
+\texttt{CheckBtrfsFailureComposition.hs}.
+Fix one unlogged buffered COW extent
+at offset zero, a non-zoned inode without the full-sync flag, and no remaining
+dirty or writeback folios. Project the state as
+\[
+ (M,U,Q,E,C,N),
+\]
+where $M$ is the mapping EIO flag, $U$ means that this file's cursor has an
+unobserved EIO, $Q$ is the inode COW-error flag, $E$ is extent IOERR, $C$ is
+COMPLETE, and $N$ counts references. $U$ is a predicate on the existing errseq
+word and cursor, not a replacement representation for errseq.
+Failed I/O completion produces
+\[
+ S_f|_{M,U,Q,E,C,N}=(1,1,1,1,0,2).
+\]
+With no intervening observer, unfold fsync through context capture, mapping
+check, context release and final file observation:
+\[
+ \langle S_f,\operatorname{fsync}\rangle
+ \longrightarrow^*\langle S_a,\operatorname{Done}(\mathrm{EIO})\rangle,
+ \qquad S_a|_{M,U,Q,E,C,N}=(0,0,1,1,0,2).
+\]
+The maps remain present. Alternatively, an intervening file-error observation
+returns EIO and changes the projection to $(0,0,1,1,0,2)$ before fsync starts.
+Mapping checking now returns success; test-and-clear of $Q$ selects ordered
+waiting. Context capture and lookup each add one reference. At suspension:
+\[
+ S_b|_{M,U,Q,E,C,N}=(0,0,0,1,0,4).
+\]
+Execute the failed finalizer: maps are dropped, COMPLETE is set, and the tree
+and worker references are released. Thus the projection becomes
+$(0,0,0,1,1,2)$. Resume the retained caller: the satisfied wait returns,
+the extent IOERR check supplies EIO, and lookup/context releases give
+\[
+ S_c|_{M,U,Q,E,C,N}=(0,0,0,1,1,0),
+ \qquad \operatorname{fsync}=\mathrm{EIO}.
+\]
+The zero-reference tuple is terminal accounting; object destruction is not
+interpreted. Both calls return EIO, but one precedes finalizer map cleanup and
+the other follows it. Worker dispatch is chosen by the schedule. The observer
+is an error-object call, not a modeled second syscall. Helper projections and
+SC assumptions do not establish whole-kernel reachability or weak-memory
+validity of every such schedule.
 \end{document}
