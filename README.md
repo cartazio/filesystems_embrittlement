@@ -56,7 +56,9 @@ mapping error available, fsync returns EIO before finalization; if an intervenin
 observer consumes it, the COW-error flag instead forces a COMPLETE wait and the
 extent's IOERR still produces EIO after map cleanup. The fixture has no remaining
 dirty/writeback folios, uses one unlogged ordinary COW extent, and schedules the
-worker explicitly. The checker also establishes that the first full fsync
+worker explicitly. Its unlogged extent starts with no transaction pending
+obligation (unlike the separate removal-accounting fixture).
+The checker also establishes that the first full fsync
 leaves exactly the standalone observer's modeled object state, then feeds that
 state into the second fsync: EIO twice without a new write or error publication.
 This is an SC caller composition, not a kernel execution or a weak-memory proof.

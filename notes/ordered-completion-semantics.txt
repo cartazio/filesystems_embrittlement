@@ -203,7 +203,8 @@ the log-context reference, gets mapping success, clears COW_WRITE_ERROR, then
 enters ordered waiting. Lookup takes another reference: four now remain. The
 COMPLETE predicate suspends while the inode lock and context are retained.
 Dispatch the failed finalizer: it drops maps, publishes COMPLETE, discharges
-the modeled accounting and drops tree/worker references. Resume the caller:
+extent accounting and drops tree/worker references. There is no transaction
+pending obligation on this unlogged extent. Resume the caller:
 the retained extent's IOERR yields EIO; traversal and context release drop the
 last two references. Final file observation has no fresh error and preserves
 the earlier EIO. Destruction at reference count zero is not interpreted.
@@ -273,3 +274,47 @@ pending obligation if not COMPLETE, and drops the reference. This is a next
 composition target, not an implemented logging result. Its earlier extent-map,
 checksum and metadata operations must be accounted for before inferring fsync
 success from the absence of an IOERR test in that tail.
+
+Fixture correction: unlogged is not transaction-pending
+------------------------------------------------------
+The composed checker initially reused OrderedRemovalObject.initial unchanged.
+That object deliberately has PENDING=true and pendingCount=1 to exercise
+removal of an already attached transaction obligation. Those values were wrong
+for the composed checker's claimed unlogged, capture-eligible extent.
+
+At the pinned revision, git grep of BTRFS_ORDERED_PENDING across fs/btrfs finds
+only its enum declaration, the removal test-and-clear, and the setter in
+tree-log.c btrfs_log_changed_extents. That setter follows setting ORDERED_LOGGED
+in the same iteration. The LOGGED search finds no clearing operation; capture
+in ordered-data.c skips LOGGED extents. The composition fixture now explicitly
+starts with PENDING=false and pendingCount=0. The standalone removal fixture
+continues to model an existing obligation. This is a correction of initial
+state, not a new runtime clearing operation.
+
+Both caller schedules were re-typechecked and executed with the corrected
+fixture. Their error/lookup/refcount outcomes persist. New assertions verify
+that finalization leaves pendingCount=0 and does not wake transaction waiters.
+Earlier commits' runs do not establish source reachability for their invalid
+initial flag combination; use the corrected fixture for these calculations.
+
+Logging route inspected, still not a complete interpretation
+-----------------------------------------------------------
+tree-log.c btrfs_log_inode routes fast_search to btrfs_log_changed_extents at
+line7167. Before that call it may log inode items/xattrs or take other paths;
+their effects and failure returns cannot be replaced by the changed-extents
+tail's success. Within changed-extents, the modified-map list is processed
+under extent_tree.lock with lock release around each log_one_extent call.
+It calls btrfs_log_prealloc_extents before consuming ordered-context entries.
+That helper returns immediately if the inode BTRFS_INODE_PREALLOC flag is clear;
+this inode flag is distinct from an individual ordered extent's PREALLOC bit.
+
+If modified maps are absent and the inode has no preallocation flag, those two
+parts do no extent logging and the function reaches its context-consumption
+tail. Each entry is unlinked and marked LOGGED. A COMPLETE entry adds no pending
+obligation; an incomplete entry is checked again under ordered_tree_lock before
+setting PENDING and incrementing the transaction counter. It then drops the
+context reference. This double check shares the lock used by removal to publish
+COMPLETE and clear PENDING. A failed completed extent can therefore be released
+by this tail without an IOERR test. This is a local source fact, not proof of a
+successful whole-fsync retry: the inode/dentry/log-sync/transaction composition
+still needs executable meanings.

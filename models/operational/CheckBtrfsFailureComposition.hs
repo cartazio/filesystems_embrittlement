@@ -77,7 +77,11 @@ must = maybe (error "unexpected blocked producer") id
 main :: IO ()
 main = do
   let e = OrderedExtent 1
-      ((),failed) = must (W.run (E.Actor 1) Nothing W.initial
+      -- O.initial is a removal fixture with an existing logging obligation.
+      -- This caller fixture is unlogged, so it has no pending obligation yet.
+      unlogged = W.initial {W.extent=(W.extent W.initial)
+        {O.pending=False,O.pendingCount=0}}
+      ((),failed) = must (W.run (E.Actor 1) Nothing unlogged
         (expandErrorRecording (finishIO e 4096 False)))
       fsync = expandErrorObservation (expandMappingWait (expandOrdered (expandBtrfs B.btrfsSyncFile)))
       check label ok = unless ok (error label)
@@ -106,6 +110,8 @@ main = do
       let (finalized,w') = must (W.run (E.Actor 1) Nothing (world s)
             (expandErrorRecording (finishIfAlreadyFailed e)))
       check "failed finalizer executed" (finalized==Just (Left EIO))
+      check "unlogged finalization does not discharge a transaction obligation"
+        (O.pendingCount (W.extent w')==0 && not (O.transactionWake (W.extent w')))
       case drive (s {world=w'}) continuation of
         Finished result final -> check "ordered IOERR survives consumed mapping/cursor errors"
           (result==Left EIO && not (inodeLocked final) && not (captured final)
@@ -124,7 +130,8 @@ main = do
             (expandErrorRecording (finishIfAlreadyFailed e)))
       check "only context reference survives early finalization"
         (finalized==Just (Left EIO) && O.extentRefs (W.extent w')==1
-          && not (O.inTree (W.extent w')) && O.complete (W.extent w'))
+          && not (O.inTree (W.extent w')) && O.complete (W.extent w')
+          && O.pendingCount (W.extent w')==0 && not (O.transactionWake (W.extent w')))
       case drive (s {world=w'}) continuation of
         UnexpandedLogging final _ -> check "lookup misses live context-held IOERR object"
           (captured final && inodeLocked final && O.extentRefs (W.extent (world final))==1

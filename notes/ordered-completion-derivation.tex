@@ -95,7 +95,10 @@ Compose the error objects with the fsync caller, as implemented in
 \texttt{CheckBtrfsFailureComposition.hs}.
 Fix one unlogged buffered COW extent
 at offset zero, a non-zoned inode without the full-sync flag, and no remaining
-dirty or writeback folios. Project the state as
+dirty or writeback folios.
+The unlogged extent starts without a transaction pending obligation; the
+earlier standalone removal calculation instead starts with one. These are
+different fixtures. Project the composed state as
 \[
  (M,U,Q,E,C,N),
 \]
