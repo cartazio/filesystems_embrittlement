@@ -44,6 +44,20 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BtrfsCompletion.hs` defines error marking and ordered-extent removal as named
+composed phases. `OrderedRemovalObject.hs` gives executable SC meanings for a
+single live extent's effects; `CheckOrderedRemoval.hs` inserts an observer
+between COMPLETE publication and transaction-counter discharge, and checks
+predicate-level suspension/resumption. `OrderedErrorObject.hs` connects error
+marking to the existing mapping/file/superblock meanings instead of its local
+publication counter. `CheckOrderedError.hs` schedules observation before and
+after publication and checks that repeated marking does not republish. These
+are component schedules, not claims that all surrounding kernel callers admit
+those schedules. Typecheck each checker with `ghc -Wall -Werror -fno-code`,
+then execute with `runghc` from `models/operational/`. The readable derivation
+is `notes/ordered-completion-derivation.tex`; per-operation consistency and
+interpretation boundaries are in `notes/ordered-completion-semantics.txt`.
+
 `BtrfsOrdered.hs` expands the Btrfs caller's ordered-write start and ordered
 range wait into the shared `FileWriteback.Program`. Use `expandOrdered .
 expandBtrfs` to compose them; final file-error observation also uses the common

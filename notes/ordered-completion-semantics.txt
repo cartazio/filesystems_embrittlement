@@ -77,3 +77,26 @@ an extent need not discharge its obligation in that same transition. This
 equation requires balanced, unique decrements; it is not assumed for arbitrary
 faulty calls or a changing running transaction. No claim that C publishes all
 prior metadata to an unordered observer follows from this accounting equation.
+
+Error marking composed with mapping/file/superblock meanings
+----------------------------------------------------------
+OrderedErrorObject delegates TestSetOrderedIOError to the extent object and
+the expanded mapping publication/file observation calls to ErrorMachine.
+The recordMappingError and observeError definitions are reused, including
+errseq operations, cursor locking, superblock publication and legacy flags.
+The old publishedErrors counter is not used by this composition.
+
+CheckOrderedError supplies this SC method-level schedule:
+  first marker sets IOERR, pauses before mapping publication;
+  second marker finds IOERR set and returns without publication;
+  file observer reads unchanged mapping word and returns success;
+  first marker resumes and publishes EIO;
+  file observer returns EIO and advances its cursor;
+  another marking of the same extent does not republish; observation returns 0.
+The model calculates responses from object state, rather than supplying them.
+Full ordering of test_and_set_bit does not fuse subsequent mapping_set_error
+into that RMW. This schedule does not assert that two arbitrary kernel callers
+can reach marking concurrently: can_finish_ordered_extent, for example, holds
+ordered_tree_lock. Caller synchronization must be composed before claiming a
+whole-kernel execution. The file observer here is error observation, not a
+complete fsync operation. Objects remain live; no crash or durability claim.
