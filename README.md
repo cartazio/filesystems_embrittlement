@@ -44,6 +44,13 @@ The inspected Linux source revision is
 
 ## Running models
 
+`BtrfsLogAttachment.attachEntry` defines one iteration of the logging tail:
+unlink context entry, mark LOGGED, test COMPLETE, lock/retest if incomplete,
+set PENDING and increment the transaction counter if still incomplete, then
+drop the context reference. `CheckLogAttachment.hs` composes it with removal,
+including removal between the two completion reads and the bit/counter gap.
+It does not implement the preceding inode/extent/checksum logging operations.
+
 `FileWriteback.expandMappingWait` expands mapping-wide writeback waits into
 range waiting followed by mapping flag consumption. `CheckMappingErrors.hs`
 calculates the distinction from per-file errseq observation, EIO-over-ENOSPC

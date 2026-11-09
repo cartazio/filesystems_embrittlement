@@ -137,6 +137,11 @@ data Op a where
   ClearOrderedTreeNode :: OrderedExtent -> Op ()
   ClearOrderedLastIfMatching :: OrderedExtent -> Op ()
   SetOrderedComplete :: OrderedExtent -> Op ()
+  ReadOrderedComplete :: OrderedExtent -> Op Bool
+  UnlinkOrderedLogEntry :: OrderedExtent -> Op ()
+  SetOrderedLogged :: OrderedExtent -> Op ()
+  SetOrderedPending :: OrderedExtent -> Op ()
+  IncrementPendingOrdered :: RunningTransaction -> Op ()
   TestClearOrderedPending :: OrderedExtent -> Op Bool
   ReadRunningTransaction :: Op (Maybe RunningTransaction)
   GetRunningTransaction :: RunningTransaction -> Op ()

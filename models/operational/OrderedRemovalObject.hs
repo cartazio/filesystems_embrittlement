@@ -25,12 +25,17 @@ data Object = Object
   , clearedBits :: [OrderedCleanupBit], extentMapsPresent :: Bool
   , discardResult :: Result, discards :: Int, reservationFreed :: Bool
   , qgroupFreed :: Bool, biocsCleaned :: Bool
+  , logged :: Bool, logContextMember :: Bool
   } deriving (Eq,Show)
 
 initial :: Object
 initial = Object S.empty 1 4096 True False True False True False
   1 1 False True 1 True False [] 0 4096 False 0 1 False False 0 0
-  False False False False [] True (Right ()) 0 False False False
+  False False False False [] True (Right ()) 0 False False False True False
+
+-- A different source configuration: no earlier logging attachment.
+unloggedInitial :: Object
+unloggedInitial = initial {logged=False,pending=False,pendingCount=0}
 
 -- A suspended call has not returned a value. Its caller retains the request
 -- and continuation and may retry against a later state of the same object.
@@ -49,6 +54,13 @@ meaning s op = let (a,s') = immediateMeaning s op in Answer a s'
 -- Aliases consult this same current Object; these clauses finish immediately.
 immediateMeaning :: Object -> Op a -> (a,Object)
 immediateMeaning s op = case op of
+  ReadOrderedComplete e -> extent e (complete s,s)
+  UnlinkOrderedLogEntry e -> extent e $ if logContextMember s
+    then ((),s {logContextMember=False}) else error "extent not in log context"
+  SetOrderedLogged e -> extent e ((),s {logged=True})
+  SetOrderedPending e -> extent e $ held OrderedTreeLock ((),s {pending=True})
+  IncrementPendingOrdered t -> transaction t $ held OrderedTreeLock
+    ((),s {pendingCount=pendingCount s+1})
   ReadOrderedPrealloc e -> extent e (preallocated s,s)
   ReadOrderedDirect e -> extent e (directIO s,s)
   ClearOrderedExtentBits e bits -> extent e ((),s {clearedBits=clearedBits s++bits})

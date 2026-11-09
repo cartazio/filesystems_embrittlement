@@ -10,6 +10,7 @@ module Main where
 import FileWriteback
 import BtrfsOrdered (expandOrdered)
 import BtrfsCompletion
+import BtrfsLogAttachment (attachEntry)
 import qualified BtrfsFsync as B
 import qualified OrderedErrorObject as W
 import qualified OrderedRemovalObject as O
@@ -38,10 +39,11 @@ driveWith pauseLookup s program@(Request op k) = case op of
   BtrfsCall B.NeedsFullSync -> requireLock $ next s False
   BtrfsCall B.IsZoned -> next s False
   BtrfsCall B.GetOrderedExtentsForLogging -> requireLock $
-    if captured s then error "duplicate log context capture"
-    else next ((change (\o -> o {O.extentRefs=O.extentRefs o+1})) {captured=True}) ()
+    if O.logged object || not (O.inTree object) then next s ()
+    else if captured s || O.logContextMember object then error "duplicate log context capture"
+    else next ((change (\o -> o {O.extentRefs=O.extentRefs o+1,O.logContextMember=True})) {captured=True}) ()
   BtrfsCall B.ReleaseLogExtents -> requireLock $
-    if captured s then next ((change (\o -> o {O.extentRefs=O.extentRefs o-1})) {captured=False}) ()
+    if captured s then next ((change (\o -> o {O.extentRefs=O.extentRefs o-1,O.logContextMember=False})) {captured=False}) ()
     else next s ()
   BtrfsCall B.TestAndClearCowWriteError ->
     next (change (\o -> o {O.cowWriteError=False})) (O.cowWriteError object)
@@ -79,8 +81,7 @@ main = do
   let e = OrderedExtent 1
       -- O.initial is a removal fixture with an existing logging obligation.
       -- This caller fixture is unlogged, so it has no pending obligation yet.
-      unlogged = W.initial {W.extent=(W.extent W.initial)
-        {O.pending=False,O.pendingCount=0}}
+      unlogged = W.initial {W.extent=O.unloggedInitial}
       ((),failed) = must (W.run (E.Actor 1) Nothing unlogged
         (expandErrorRecording (finishIO e 4096 False)))
       fsync = expandErrorObservation (expandMappingWait (expandOrdered (expandBtrfs B.btrfsSyncFile)))
@@ -133,10 +134,21 @@ main = do
           && not (O.inTree (W.extent w')) && O.complete (W.extent w')
           && O.pendingCount (W.extent w')==0 && not (O.transactionWake (W.extent w')))
       case drive (s {world=w'}) continuation of
-        UnexpandedLogging final _ -> check "lookup misses live context-held IOERR object"
-          (captured final && inodeLocked final && O.extentRefs (W.extent (world final))==1
-            && O.orderedFailed (W.extent (world final))
-            && not (O.extentMapsPresent (W.extent (world final))))
+        UnexpandedLogging final _ -> do
+          check "lookup misses live context-held IOERR object"
+            (captured final && inodeLocked final && O.extentRefs (W.extent (world final))==1
+              && O.orderedFailed (W.extent (world final))
+              && not (O.extentMapsPresent (W.extent (world final))))
+          -- Conditional slice: IF earlier logging reaches the attachment tail
+          -- without changing these fields, calculate that tail's effect. This
+          -- does not execute or claim success of the retained fsync continuation.
+          let ((),afterTail) = must (W.run (E.Actor 2) (Just (E.FileId 1)) (world final)
+                (attachEntry (RunningTransaction 1) e))
+          check "completed failed context entry adds no obligation and releases last ref"
+            (O.logged (W.extent afterTail) && not (O.logContextMember (W.extent afterTail))
+              && O.extentRefs (W.extent afterTail)==0
+              && O.pendingCount (W.extent afterTail)==0
+              && W.errors afterTail==W.errors (world final))
         _ -> error "empty ordered traversal should reach logging, not return EIO"
     _ -> error "second caller did not reach pre-lookup scheduling cut"
   putStrLn "Btrfs successive fsyncs: first EIO leaves finalizer pending; second waits for cleanup and returns ordered IOERR as EIO without a new write or error publication."

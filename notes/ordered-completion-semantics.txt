@@ -239,8 +239,8 @@ ordered-data.c btrfs_get_ordered_extents_for_logging, lines1024-1045, and
 btrfs_lookup_first_ordered_extent, lines1053 onward; tree-log.c
 btrfs_release_log_ctx_extents, lines3248-3258. Log capture/release and lookup are
 helper-level projections with no interleaving inside them in this witness.
-The capture assumes LOGGED is clear and log_list empty; those fields are not
-represented by the single-extent object. The lock projection records inode
+The capture now consults explicit logged and logContextMember fields and
+skips logged or tree-absent extents. The lock projection records inode
 lock ownership only, not full rwsem contention or mmap locking semantics.
 
 Finalization before lookup, with a surviving log-context reference
@@ -270,8 +270,8 @@ No general claim that failed finalization preserves NEEDS_FULL_SYNC is made.
 
 Source inspection also found that tree-log.c btrfs_log_changed_extents' tail removes
 each log-context entry, sets ORDERED_LOGGED, conditionally adds a transaction
-pending obligation if not COMPLETE, and drops the reference. This is a next
-composition target, not an implemented logging result. Its earlier extent-map,
+pending obligation if not COMPLETE, and drops the reference. This tail is now
+implemented separately as described below, not as a full logging result. Its earlier extent-map,
 checksum and metadata operations must be accounted for before inferring fsync
 success from the absence of an IOERR test in that tail.
 
@@ -353,3 +353,40 @@ The existing Program continuation carries removal's local pending Boolean;
 projecting it away would omit a live obligation. A strict API founded on
 N=P at every step would reject source-permitted intermediate states. The
 appropriate state includes the relevant control positions and locals.
+
+Executable logging attachment tail
+----------------------------------
+BtrfsLogAttachment.attachEntry defines exactly one iteration of the final
+ordered-context loop, after preceding logging operations have succeeded.
+OrderedRemovalObject now carries LOGGED and log-context membership; initial
+is explicitly the already-attached removal fixture, and unloggedInitial has
+LOGGED=false, PENDING=false, pendingCount=0. The caller-composition fixture uses
+unloggedInitial. Capture/release update both membership and reference count.
+
+New operation meanings and Linux mechanisms:
+- ReadOrderedComplete: test_bit; unordered observation, represented as an SC read.
+- UnlinkOrderedLogEntry: list_del_init on the context entry; the interpreter
+  requires membership and clears it. Linux's pointer writes are not an atomic
+  transaction. Caller context ownership/inode locking is an entry precondition,
+  not a new lock implemented by the ordered object.
+- SetOrderedLogged: set_bit, atomic bit update without publication ordering.
+- SetOrderedPending: set_bit under ordered_tree_lock, which the interpreter checks.
+- IncrementPendingOrdered: atomic_inc, non-returning atomic RMW with no ordering
+  guarantee from that primitive alone; this call site holds ordered_tree_lock.
+None of these projected meanings implements weak memory or reference-zero freeing.
+
+CheckLogAttachment calculates attachment through its pending-bit/counter gap,
+then removal of the resulting obligation. Its race schedule runs removal after
+the first false COMPLETE read but before attachment acquires the tree lock;
+the second read skips attachment and leaves pendingCount=0. It also derives a
+completed failed entry using removeExtent, then consumes its context entry:
+LOGGED becomes true, the reference drops, no pending obligation is added, and
+IOERR remains set. It does not supply an arbitrary completion flag for that case.
+
+CheckBtrfsFailureComposition additionally feeds its actual completed, failed,
+context-held object into this tail as a CONDITIONAL slice: if preceding logging
+reaches the tail without changing these fields, it releases the last reference
+and leaves error-object state unchanged. The retained whole-fsync continuation
+is still unexpanded at logging initialization; this slice does not execute or
+prove success of those omitted operations. GHC strict typechecking and execution
+passed for attachment, caller composition, removal, and failed finalization.
