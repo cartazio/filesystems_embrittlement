@@ -63,6 +63,21 @@ restoration remain outside this projection; `finishFlush` accepts the status
 after the final-reference path has applied the saved status. Connection to
 the BIO interpreter remains unfinished.
 
+`ExploreBlockFlushQueue.hs` explores all enabled insertion and completion
+choices for two one-shot requests across preflush/data/postflush request
+classes, keeping cache/FUA features fixed within each graph. It also explores
+three full preflush/data/postflush requests. Completion statuses are OK or
+IOERR; time is fixed before the deadline. It checks lifecycle partitioning,
+phase/list membership, no duplicate completion, no unfinished dead ends, and
+that every failed flush ends exactly its ordered batch without advancing a
+member to data. It prints a shortest mixed-pre/post batch witness and the
+two-request terminal status space. Typecheck with
+`ghc -Wall -Werror -fno-code ExploreBlockFlushQueue.hs`, then run with
+`runghc ExploreBlockFlushQueue.hs` in `models/operational/`. Graph exhaustion
+is required; the state budget reports incompleteness if reached. These checks
+establish properties of the queue projection in the stated finite environments,
+not kernel conformance, device recovery, or progress under an unfair scheduler.
+
 `BioFlush.hs` connects ext4's device flush and XFS's file-data-target flush to
 the `blkdev_issue_flush`/`bio_await` wrapper: initialize an empty preflush BIO,
 initialize its completion, install private data/callback, set SYNC, submit,
