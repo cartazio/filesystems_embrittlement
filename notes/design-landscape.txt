@@ -126,6 +126,100 @@ Performance remains a legitimate consumer. These are parallel directions, not
 a mandatory reference-then-proof-then-fix pipeline.
 
 The most useful next research unit would couple one readable component meaning
-with one cross-boundary derivation and an implementation witness. That tests
-the encoding hypothesis while yielding something useful under several of the
-directions above. Choosing which example remains a research dialogue.
+with one cross-boundary derivation and an implementation witness. Choosing which
+example remains a research dialogue. The November 10 reassessment below changes
+what remains hypothetical: the exemplar already demonstrates local calculational
+meaning; its usefulness need not be rediscovered by a representation bake-off.
+
+CARTER'S MESI EXEMPLAR AND REASSESSMENT -- 2026-11-10
+
+Source URI: https://gist.github.com/cartazio/5b1d3d8dd12b9279866d
+File: MesiMemory.agda; declared module: MesiModel.
+Read all 48 displayed source lines on November 10. Embedded below with blank
+lines, spacing and trailing comments normalized; definitions are unchanged.
+This is a reading of the source, not a fresh Agda compilation.
+
+    module MesiModel where
+
+    open import Data.Vec
+    open import Data.Fin
+    open import Data.Nat
+    open import Data.Product
+
+    data MesiState : Set where
+      Invalid   : MesiState
+      Modified  : MesiState
+      Exclusive : MesiState
+      Shared    : MesiState
+    open MesiState
+
+    record MesiCommandI : Set where
+      coinductive
+      field
+        LocalReadI   : MesiState × MesiCommandI
+        LocalWriteI  : MesiState × MesiCommandI
+        RemoteReadI  : MesiState × MesiCommandI
+        RemoteWriteI : MesiState × MesiCommandI
+    open MesiCommandI
+
+    denoteMCI : MesiState -> MesiCommandI
+    LocalReadI (denoteMCI Invalid)   = Exclusive , denoteMCI Exclusive
+    LocalReadI (denoteMCI Modified)  = Modified , denoteMCI Modified
+    LocalReadI (denoteMCI Exclusive) = Exclusive , denoteMCI Exclusive
+    LocalReadI (denoteMCI Shared)    = Shared , denoteMCI Shared
+
+    LocalWriteI (denoteMCI Invalid)  = Modified , denoteMCI Modified
+    LocalWriteI (denoteMCI Modified) = Modified , denoteMCI Modified
+    LocalWriteI (denoteMCI Exclusive)= Modified , denoteMCI Modified
+    LocalWriteI (denoteMCI Shared)   = Modified , denoteMCI Modified
+
+    RemoteReadI (denoteMCI Invalid)   = Invalid , denoteMCI Invalid
+    RemoteReadI (denoteMCI Modified)  = Invalid , denoteMCI Invalid
+    RemoteReadI (denoteMCI Exclusive) = Shared , denoteMCI Shared
+    RemoteReadI (denoteMCI Shared)    = Shared , denoteMCI Shared
+    RemoteWriteI (denoteMCI Invalid)  = Invalid , denoteMCI Invalid
+    RemoteWriteI (denoteMCI Modified) = Invalid , denoteMCI Invalid
+    RemoteWriteI (denoteMCI Exclusive)= Invalid , denoteMCI Invalid
+    RemoteWriteI (denoteMCI Shared)   = Invalid , denoteMCI Invalid
+
+The equations directly supply each operation's answer and continuing behavior.
+For example, RemoteReadI at denoteMCI Exclusive gives Shared and its continuation;
+LocalWriteI on that continuation gives Modified and its continuation. No scenario
+interpreter supplies additional meanings for these four operations.
+
+This changes the proposed directions, not just their implementation language:
+
+1. Readable reference and executable semantics can be the same artifact. The
+   exemplar demonstrates that locally. Do not propose a prose crib followed by
+   a separate executable reconstruction as the default research trajectory.
+   Implementation correspondence remains an additional, independent obligation.
+
+2. Composition becomes a substantive research direction: recover how actual
+   component interactions connect these locally explicit meanings. Determine
+   which operations induce other operations, what information crosses the
+   boundary, and where pending interactions and scheduling choices reside.
+   The toy provides the local form; it does not itself define a network of
+   caches or a bus. This is the extension to investigate, not a defect in the toy.
+
+3. Condition recovery can be organized around the defining equations and their
+   compositions: recover the predicates/evidence under which a clause applies
+   and an obligation survives its continuation. The toy has total operations
+   and does not itself supply proof guards. Guarded interfaces are a prospective
+   enrichment informed by the implementation, not something already shown here.
+
+4. Implementation correspondence asks whether concrete states, steps and
+   observations support these definitions, including relevant hidden steps and
+   failure behavior. This separates the representation's demonstrated ability
+   to express meanings from the empirical/formal fidelity of any FS instance.
+
+5. Application protocols, regression comparisons and optimizations become uses
+   of the same definitions: compose interactions, compare continuations under
+   specified observations, and derive distinguishing executions or candidate
+   transformations. They can still be independent research deliverables; the
+   exemplar gives reason to avoid duplicating their semantic foundations.
+
+The earlier answer overstated uncertainty about whether this presentation does
+anything beyond description. It already supports local calculation by its
+equations. Remaining questions concern which component meanings to recover,
+how to connect them faithfully, and what useful results follow. No whole-system
+encoding, proof method, or mandatory rewrite of existing models is chosen here.
