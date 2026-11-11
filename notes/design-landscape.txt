@@ -539,6 +539,18 @@ not the meaning of panic, a rollback, or a coherent filesystem snapshot.
 The present panicFilesystem :: filesystem -> m Void records absence of an
 ordinary result; it does not yet account for outstanding I/O or crash capture.
 
+Caller perspective: ext4_setent calls ext4_std_error synchronously before its
+return retval2 (namei.c:3644-3669). __ext4_std_error calls ext4_handle_error
+directly (super.c:969-993). If this chain reaches panic, that syscall's calling
+thread does not regain userspace with an errno. This is not a process-local
+signal/exit/core-dump path. In particular the preceding directory-entry writes
+are not undone by the absence of a syscall response. A later background panic
+is a different trace: an earlier syscall may already have returned. These cases
+must retain execution context and response timing rather than assigning panic
+as an ordinary error result to the original request. A kernel panic also affects
+other processes; modelling it as merely terminating the requesting thread is
+insufficient. Full panic/device interleavings remain outside the current account.
+
 There is also an earlier route to panic. ext4_handle_error sets EXT4_ERROR_FS,
 then conditionally executes WARN_ON_ONCE before journal abort and error-info
 saving. include/asm-generic/bug.h defines the warning paths; lib/bug.c
