@@ -1034,3 +1034,15 @@ distinct from filesystem logical-space allocation/reclaim and from the verified
 Linux timeout-to-error path. No specific SSD/firmware GC delay crossing the host
 deadline has been established. A filesystem-wide refusal following the resulting
 error remains a separate response whose necessity is not proved by this trace.
+
+Retry identity matters: include/linux/nvme.h defines HOST_ABORTED_CMD as 0x371
+and DNR as 0x4000, so the host-assigned status does not itself prohibit retry.
+pci.c:1626 nvme_prep_rq clears iod->flags (including IOD_ABORTED) for preparation
+of an attempt. In contrast, core.c:1107 nvme_setup_cmd only initializes the
+request's retry count when RQF_DONTPREP is absent; nvme_clear_nvme_request sets
+that bit, and nvme_retry_req increments the count on requeue. Thus the abort
+marker is per attempt while retry accounting survives re-preparation. A timer
+expiry, an attempt's cancellation, and final completion of the block request
+must not be represented as one event. No fixed syscall latency follows from
+the nominal timeout multiplied by the retry limit: reset/queue waits and timer
+restart branches are separate contributors.
