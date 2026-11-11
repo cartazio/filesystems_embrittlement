@@ -998,3 +998,39 @@ previous state. That is an implementation recovery limitation, not a proof that
 transaction rollback is intrinsically impossible. No particular create-time
 ENOMEM/ENOSPC has yet been shown to reach cancellation with dirty=true here.
 Do not promote the conditional cancellation rule into a disk-full reproducer.
+
+NVME TIMEOUT: HOST CANCELLATION IS NOT A MEDIA DIAGNOSIS
+
+Source pin: fa4ad798f6f681031775266044ba1b0cf3c670bd. Source inspection only;
+no device fault injection or GC-timeout measurement was performed.
+
+drivers/nvme/host/pci.c:2107 nvme_timeout polls for a missed completion before
+the ordinary I/O abort path. It attempts an admin Abort and resets the request
+timer; an already-aborted outstanding request takes the controller-reset path.
+Controller/PCI state and abort-resource conditions introduce other branches.
+core.c:63 defaults nvme_io_timeout to 30 seconds, configurable. This is not an
+end-to-end syscall bound or a measured upper bound on controller GC.
+
+pci.c:3534 nvme_dev_disable quiesces queues, disables/suspends resources and
+reaps pending completions before calling nvme_cancel_tagset and the admin
+counterpart. core.c:543 nvme_cancel_request skips requests no longer in flight;
+for remaining requests it assigns NVME_SC_HOST_ABORTED_CMD itself, sets
+NVME_REQ_CANCELLED, and invokes block completion. This status is host-generated,
+not a controller report of damaged media. Cancellation spans outstanding
+requests in the controller tagsets, not just the request whose timeout initiated
+recovery; each request's completion/retry outcome still matters separately.
+
+core.c:408 nvme_decide_disposition can retry or fail over rather than immediately
+fail to the filesystem. No-retry flags, DNR, retry count and queue state affect
+the decision. nvme_retry_req increments the retry count and requeues the request.
+If completed with HOST_ABORTED_CMD, nvme_error_status's default maps it to
+BLK_STS_IOERR. Thus a host timeout/recovery path can yield generic I/O failure
+without a device media-error report. This is not a claim that every timeout
+produces final I/O failure or that reset rolls back write effects.
+
+Carter's proposed upstream cause is controller garbage collection delaying a
+write while obtaining writable physical flash pages. Keep that hypothesis
+distinct from filesystem logical-space allocation/reclaim and from the verified
+Linux timeout-to-error path. No specific SSD/firmware GC delay crossing the host
+deadline has been established. A filesystem-wide refusal following the resulting
+error remains a separate response whose necessity is not proved by this trace.
