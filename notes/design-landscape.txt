@@ -825,3 +825,21 @@ failure frequency, or current filesystem feature setting was measured. Earlier
 snapshot setup allocations return ENOMEM locally, so the failed allocation's
 location changes its scope of impact. This establishes a conditional code path,
 not that ordinary memory pressure inevitably reaches it.
+
+FOLLOW-UP: THE SAME SNAPSHOT PATH WITHOUT THAT FEATURE RESTRICTION
+
+The next step in btrfs_alloc_tree_block calls btrfs_add_delayed_tree_ref for
+non-tree-log roots, including a new snapshot root. This call is outside the
+SKINNY_METADATA conditional. delayed-ref.c:1143 forwards to add_delayed_ref
+(:1030), whose initial node and head allocations both use GFP_NOFS and return
+ENOMEM on failure. The first allocation's failure returns directly. That error
+propagates through btrfs_alloc_tree_block and btrfs_copy_root to
+create_pending_snapshot's transaction-abort branch already cited above.
+
+Thus the memory-allocation-to-abort route is not confined to filesystems lacking
+SKINNY_METADATA. The earlier feature-specific example remains valid but is not
+the scope limit of the finding. The exact conditional claim is: if this snapshot
+path reaches delayed-reference allocation and it fails, the inspected callers
+escalate to transaction abort. Actual allocation-failure likelihood and a live
+reproduction remain unmeasured. Reserving disk metadata space does not reserve
+these later heap allocations; the implementation performs them separately.
