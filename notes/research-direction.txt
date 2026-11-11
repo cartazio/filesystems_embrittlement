@@ -315,3 +315,32 @@ For detailed mechanics and source anchors use ordered-completion-semantics.txt;
 for the written calculation use ordered-completion-derivation.tex; for historical
 and guest findings use writeback-retry.txt. Those are evidence with stated scope,
 not substitutes for the component reference Carter requested.
+
+2026-11-11: REATTEND CARTER'S WORDS; CURRENT-STATE AUDIT
+
+Carter rejected source-path commentary as supplying the requested meaning,
+then asked to recheck early chat and focus on his words. Actual chat history
+was retrieved through read_thread back to the opening turn; the relevant user
+messages were read separately from assistant replies. Earlier claims of having
+rechecked chat referred only to these notes/context excerpts and were corrected.
+
+His later clarification matters: the account need not actually run if naming,
+abstraction and factoring are adequate, but it should still typecheck. It can
+be a semantic account with implementation backrefs. Do not turn full execution,
+proof production, or exhaustive helper expansion into a prerequisite. Nor does
+an unexplained call name constitute a defined abstract component. Interacting
+stateful objects remain an encoding hypothesis, not a prescribed architecture.
+
+The assistant's code tour covered models/namespace and omitted the substantial
+models/operational tree. Subsequent direct inspection found ErrorMachine's
+shared mappings, file cursors, ownership and SC primitive interpretations;
+OrderedErrorObject composes these with the projected ordered-extent semantics.
+Do not describe these as mere scripted helper results. Conversely, searching
+models for SyncJournal found answers in CheckExt4, CheckBioFlush and ExploreExt4
+fixtures, not a journal persistence interpretation. The missing composition
+must be identified from definitions and interpreters, not from signatures alone.
+
+The namespace modules passed GHC 9.14.1 -Wall -Werror -fno-code during this
+review; that check did not cover the whole operational tree or kernel fidelity.
+No model redesign was approved or implemented. The inline Live/Frozen example
+was an assistant proposal, not an agreed replacement or a recovered Linux model.
