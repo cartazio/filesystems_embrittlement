@@ -1319,3 +1319,42 @@ Backrefs: fs/xfs/xfs_ioend.c:200; fs/xfs/xfs_reflink.c:663-786;
 fs/xfs/libxfs/xfs_refcount.c:1382-1463,1997;
 fs/xfs/xfs_refcount_item.c:400-420, xfs_refcount_update_defer_type;
 fs/xfs/libxfs/xfs_defer.c:579-764.
+
+EXT4 ENTRY UPDATE: EXPANDING JOURNAL WRITE ACCESS
+
+At the same Linux pin, fs/ext4/namei.c:3644 ext4_setent calls write access
+with EXT4_JTR_NONE. fs/ext4/ext4_jbd2.c:243 therefore skips trigger setup.
+With a valid journal handle it calls JBD2, records/aborts the handle on error,
+and propagates that error. Without one it checks the block-device metadata
+writeback errseq, advances its observer under a lock, and invokes ext4 error
+handling if needed. If that handling returns, the wrapper returns zero.
+Success here does not certify continued filesystem health or absence of
+earlier side effects. Non-returning error handling remains possible.
+
+include/linux/jbd2.h:1713 jbd2_journal_abort_handle only sets h_aborted.
+is_handle_aborted additionally recognizes a missing transaction or aborted
+journal. fs/jbd2/transaction.c:1233 jbd2_journal_get_write_access checks this,
+then filesystem-device writeback errors; that latter error branch aborts the
+journal and returns EIO. Handle abort is not the whole transitive effect.
+
+transaction.c:948 do_get_write_access distinguishes attachment to the current
+transaction (direct or next), no owner, and an older committing owner. It
+reserves an unowned buffer, preserves old bytes when required, and attaches
+the new transaction as next. BH_Shadow requires waiting and restarting the
+checks. Copy-buffer allocation likewise drops the state lock and restarts.
+Unexpected ownership relationships explicitly abort the journal with EINVAL.
+Dirty-bit adjustments can occur before the aborted-handle check; errors must
+not be interpreted as implicit rollback. Successful slow paths cancel revoke.
+
+transaction.c:1169 jbd2_write_access_granted is a distinct fast path: reject
+ordinary-dirty buffers, enter RCU, obtain journal head, test transaction
+membership, execute smp_mb, then recheck journal-head/buffer identity. Source
+comments explain slab-object reuse and ordering against slow-path publication
+barriers. RCU alone is not the identity evidence required by this check.
+
+These are source-derived control/data dependencies, not a verified LKMM model
+or a minimal-sufficient-guard proof. They do not contradict Carter's proposal
+of correctness predicates on global state: that state may include thread
+locals, control positions, and memory-order relations. Replacing these ordered
+observations by one simultaneous field query would require justification.
+Existing Haskell component parameters do not yet embody this expansion.
