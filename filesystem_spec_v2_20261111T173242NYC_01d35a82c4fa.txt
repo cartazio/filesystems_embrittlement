@@ -1,0 +1,222 @@
+FILESYSTEM SEMANTICS SPECIFICATION -- WORKING DRAFT
+Author: Carter Schonwald
+Status: partial descriptive specification; not a completed filesystem model.
+
+1. SUBJECT AND READING CONVENTIONS
+
+The subject is actual Linux filesystem operation behavior across ext4, XFS,
+and Btrfs and their connected kernel, memory, and storage components. The
+reference implementation revision is fa4ad798f6f681031775266044ba1b0cf3c670bd.
+Guest experiments on other revisions do not redefine this subject.
+
+Definitions describe behavior, not promises chosen for an ideal filesystem.
+An operation's returned value, state effects, and outstanding work are distinct.
+Returning an error does not implicitly undo effects. Returning success does
+not imply durability except where an operation's definition establishes it.
+
+This draft defines error notification, its file-level connection, and the
+documented block-cache persistence interface, with partial fsync composition.
+It does not yet define full write/read/fsync/rename paths, file contents,
+namespace, metadata publication, crash recovery, or device implementations.
+These are missing
+parts of this same specification, not exclusions from the project scope.
+
+Each section identifies its abstraction and embodiment. Naming a dependency
+does not supply its meaning. Explicitly defined abstractions may be used without
+building a simulator of every implementation detail. Language definitions
+should typecheck; runnable experiments are supporting checks, not the spec.
+
+2. ERROR-SEQUENCE OBJECT
+
+State. A shared unsigned 32-bit word w decomposes into (g,s,e): generation g
+occupies 19 bits, seen bit s occupies one bit, positive errno e occupies 12.
+encode(g,s,e) = 8192*g + 4096*s + e. Initial word is zero. An observer retains
+a separate word c, its cursor. Comparisons below compare complete words.
+Accepted publication inputs satisfy 1 <= e <= 4095. Invalid-input warnings
+are outside this section's domain; they are not modeled as successful writes.
+
+The word records notification state, not the failed bytes or their location.
+Neither publication nor observation repairs data or initiates replacement I/O.
+
+Sampling. Read shared word r once. Return r if its seen bit is set; otherwise
+return zero. Do not modify the shared word. A new subscriber can therefore
+observe an already-published but unseen error on its later check.
+
+Checking. Given cursor c, read shared word r once. Return zero if r=c;
+otherwise return the negative of r's errno field. Change neither word nor
+cursor. This does not set the seen bit.
+
+Publication. For accepted errno e', define:
+  candidate((g,s,e),e') = ((g+s) mod 2^19, 0, e').
+Read the shared word into local r and compute n=candidate(r,e').
+If n=r, finish and return n. Otherwise atomically compare/exchange shared
+word r for n, obtaining the previous shared word q. If q=r or q=n, finish
+and return q. Otherwise assign local r:=q and repeat the candidate step.
+The returned word is a debugging result, not a subscriber sample.
+
+Consequences. Before observation, identical publications may change nothing;
+different errno values may replace each other without generation advancement.
+The generation wraps, so distinct histories can yield equal words. This is
+not an event queue and does not promise one notification per failed write.
+
+Check-and-advance. The caller serializes operations on the same cursor.
+  1. Read shared word into local r. If r=c, return zero without changes.
+  2. Form n by setting r's seen bit.
+  3. If n differs from r, attempt compare/exchange shared word r for n.
+     Ignore the returned value: a failed attempt does NOT restart observation.
+  4. Store c:=n. Return the negative errno field of n.
+The local r and n belong to this invocation and survive interference. In
+particular c can receive a word that was not installed by this invocation.
+
+Concurrency interpretation. Shared reads, compare/exchanges, and cursor stores
+are separate interactions. For the existing executable interpretation they
+interleave sequentially consistently; cursor serialization is a premise.
+No fairness or eventual-return claim follows under unlimited interference.
+This is not a complete Linux weak-memory specification. The implementation's
+READ_ONCE and cmpxchg events remain backrefs for that outstanding memory account.
+
+Embodiment: lib/errseq.c, errseq_set/sample/check/check_and_advance.
+Typed definitions: models/operational/Errseq.hs.
+
+3. FILE MAPPING, OPEN DESCRIPTION, AND OBSERVATION
+
+A file mapping carries a shared error-sequence word and separate legacy
+AS_EIO/AS_ENOSPC flags. An open file description refers to a mapping and carries
+its own cursor and cursor lock. A descriptor refers to an open description;
+descriptor identity and open-description identity are not interchangeable.
+
+For the inspected do_dentry_open path, file mapping is initialized from the
+inode mapping and the cursor is initialized by sampling that mapping's word.
+Duplicating a descriptor installs another reference to the same struct file;
+it does not resample or create an independent error cursor. These clauses do
+not specify every open path or the full allocation/lifetime of struct file.
+
+File-level observation, file_check_and_advance_wb_err:
+  1. Read this open description's cursor; check the mapping word against it.
+  2. If that check returns nonzero, acquire the file lock and perform the
+     section 2 check-and-advance on the CURRENT cursor; release the lock.
+     Retain its result. Otherwise retain zero.
+  3. Clear mapping AS_EIO, then clear mapping AS_ENOSPC.
+  4. Return the retained result.
+The initial unlocked check selects the slow path, not its eventual result.
+A competing observer of the same open description can advance the cursor
+before lock acquisition, allowing the locked observation to return zero.
+The flag clears occur even on a zero result. They neither clear the sequence
+word nor advance other open descriptions' cursors. The two clears are distinct
+interactions, not an atomic reset of the mapping's entire error state.
+
+Frame: these operations change reporting state and lock ownership; they do
+not repair contents, resubmit writes, or establish persistence of file data.
+
+Embodiment: mm/filemap.c:732-758; fs/open.c:do_dentry_open (cursor at 948);
+fs/file.c:dup (1631); include/linux/pagemap.h:filemap_sample_wb_err.
+Typed composition: FileWriteback.hs observationStep; SC object interpretation:
+ErrorMachine.hs, under models/operational. Mapping publication, superblock
+notification, and full fsync caller compositions require their own clauses.
+
+4. CALCULATION: AN OBSERVER RETAINS A REPLACED ERROR
+
+Start with cursor zero. Publish EIO: w=(0,0,5). Observer reads that value.
+Before its compare/exchange, publish ENOSPC: w=(0,0,28). The observer's attempted
+swap from (0,0,5) to (0,1,5) fails. It nevertheless stores c=(0,1,5) and returns
+-5. Its next observation reads (0,0,28), marks it seen, stores c=(0,1,28), and
+returns -28. With no read between the two publications, only -28 is observed.
+Thus shared state alone does not describe an in-progress observer: its retained
+local word affects future results. This derivation is reproduced by the existing
+ExploreErrseq.hs assertions, typechecked and run with GHC 9.14.1 on 2026-11-11.
+That check covers this SC example, not all executions or full kernel fidelity.
+
+5. BLOCK COMPLETION AND PERSISTENCE
+
+An ordinary successful write completion from a device with volatile write
+cache permits the data to remain volatile. Completion is not by itself a
+power-loss persistence guarantee. The interface distinguishes:
+
+Preflush: previously completed write requests must have reached nonvolatile
+storage before the associated data operation starts. An empty preflush has
+no associated data operation. This does not require every outstanding write
+to complete, and it does not make the following write persistent by itself.
+
+FUA write: completion of this request is signalled only after its data has
+been committed to nonvolatile storage. This obligation concerns this write;
+it does not itself establish persistence of unrelated earlier writes.
+
+These are temporal obligations, not an immutable set of historical byte copies.
+Later overwrites and overlapping writes require their own ordering account.
+Nothing here asserts permanent retention of an old payload after replacement.
+
+For blk-mq devices with volatile write cache, the block policy provides a
+preflush phase when requested. Native FUA is passed through; without native
+FUA, the policy follows the data phase with a flush. Thus successful completion
+of the enclosing emulated-FUA request follows successful data and postflush
+phases. A nonzero phase status ends the sequence rather than certifying later
+phases. Data-phase completion and enclosing-request completion are distinct.
+
+If the queue reports no volatile write cache, the block filter may strip the
+flags and complete an empty flush without dispatching it to the device. The
+meaning therefore depends on the accuracy of the reported device properties.
+
+On failure, the success obligations do not determine which writes reached
+nonvolatile storage. Failure is neither a rollback rule nor a certificate of
+persistence. Device-specific atomicity, command and failure semantics must
+constrain the remaining behaviors. Host timeout is not defined here as a
+device failure completion; its abort/reset/retry paths remain separate work.
+
+Assumption boundary: this section states Linux's documented interface for a
+correctly described, conforming storage stack. It does not establish hardware
+conformance, remapping-driver correctness, or a complete crash-state relation.
+The guarantees apply within the addressed device/flush scope, not across an
+arbitrary collection of devices. Multi-device composition remains unspecified.
+
+Embodiment: Documentation/block/writeback_cache_control.rst at the reference
+revision. Existing BlockFlush.hs defines selected request-phase control;
+BioFlush.hs defines caller/BIO completion composition. Neither definition alone
+establishes the device's persistence behavior.
+
+6. SYNCHRONIZATION COMPOSITION
+
+File synchronization connects data pending writeback/completion, filesystem
+metadata synchronization state, and error-notification state. These are
+distinct components. Observing an error cursor does not discharge data or
+metadata synchronization obligations.
+
+For completed suboperations, define firstError(r1,r2) to be r1 when r1 is an
+error, and r2 otherwise. This combines returned values only; it neither cancels
+execution of the second operation nor undoes either operation's effects.
+
+Partial ext4 regular-file journal composition: data writeback/wait precedes
+journal synchronization. The latter selects i_datasync_tid for datasync and
+i_sync_tid otherwise, and passes the selected transaction identifier to
+ext4_fc_commit. If the journal has barriers enabled but the selected transaction
+will not supply a data barrier, the caller additionally requests a device flush.
+That flush still occurs when the journal helper returns an error if the helper
+set needs_barrier. Its result combines by firstError. The final file-error
+observation also combines by firstError and can advance a cursor even when its
+error is masked by the earlier result. These are ordered interactions, not one
+atomic snapshot. Earlier exits have separate clauses below.
+
+The emergency-state error exits before final cursor observation. A read-only
+mount proceeds directly to final cursor observation. A data writeback/wait
+error skips metadata synchronization but still reaches final cursor observation.
+The no-journal and non-regular-file branches remain to be specified separately.
+
+The selected transaction identifier is not a persistence certificate. The
+relation between tracked inode changes, journal/fast-commit records, successful
+commit and recoverable contents remains a missing connected definition. No
+full fsync durability claim follows from this partial composition alone.
+
+Embodiment: fs/ext4/fsync.c, ext4_fsync_journal and ext4_sync_file at the
+reference revision. Typed caller composition: models/operational/Ext4Fsync.hs.
+XFS and Btrfs caller definitions exist in that directory but their complete
+specification clauses and persistence connections have not been incorporated.
+
+7. OUTSTANDING CONNECTIONS
+
+Error notification is one component, not the meaning of filesystem reliability.
+Full paths still require file contents and cache states, writeback submission
+and completion, allocation and metadata publication, namespace changes and
+open-reference lifetime, journal/log/transaction behavior, memory ordering,
+block/device ordering and persistence, and crash/recovery definitions.
+Filesystem-specific compositions must retain differences and failure effects.
+Existing research material and executable fragments can supply these sections
+only to the extent their definitions and assumptions actually establish them.

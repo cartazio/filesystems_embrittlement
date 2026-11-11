@@ -6,8 +6,9 @@ normal operations, failures, retries, cache state, persistence, and recovery.
 Use the specifications to derive experiments and investigate improvements.
 
 Start the specification at
-[Filesystem semantics specification, working draft v1](filesystem_spec_v1_20261111T173001NYC_6eca80af8d6a.txt).
+[Filesystem semantics specification, working draft v2](filesystem_spec_v2_20261111T173242NYC_01d35a82c4fa.txt).
 It currently defines error-sequence notification, its file-level connection,
+block-cache persistence obligations, partial ext4 synchronization composition,
 and a checked calculation. Full filesystem-operation paths remain incomplete;
 the draft marks those gaps rather than treating this component as the whole task.
 
