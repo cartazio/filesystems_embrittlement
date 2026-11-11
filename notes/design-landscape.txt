@@ -976,3 +976,25 @@ the filesystem transaction. The fallback may itself fail or encounter an
 already-aborted transaction; neither success nor unchanged filesystem state is
 guaranteed by selecting it. This is another concrete reason not to equate a
 space-related failure while saving with forced-read-only admission state.
+
+CREATE UNDER SPACE PRESSURE: RETRY VERSUS DIRTY CANCELLATION
+
+ext4/namei.c ext4_create returns allocation errors after cleanup, but ENOSPC
+can select ext4_should_retry_alloc. balloc.c:693 bounds this helper's retries
+and checks pending frees/free clusters, optionally waiting for discard work or
+requesting journal commit. The branch is not an unconditional RO transition;
+errors inside the invoked work still require their own accounts.
+
+XFS xfs_trans_alloc_icreate retries transaction allocation after flushing inodes
+once on ENOSPC, and retries quota reservation after reclaiming applicable
+preallocations once on EDQUOT/ENOSPC. It otherwise returns the failure. Later
+xfs_create failures can call xfs_trans_cancel. libxfs/xfs_trans.h:268 forwards
+that to xfs_trans_cancel_error; xfs_trans.c:948 tests XFS_TRANS_DIRTY, also
+treating attached deferred operations as dirty, and forces shutdown with
+SHUTDOWN_CORRUPT_INCORE if dirty and not already shut down.
+
+The source comment explains this as lacking restoration of dirty items to their
+previous state. That is an implementation recovery limitation, not a proof that
+transaction rollback is intrinsically impossible. No particular create-time
+ENOMEM/ENOSPC has yet been shown to reach cancellation with dirty=true here.
+Do not promote the conditional cancellation rule into a disk-full reproducer.
