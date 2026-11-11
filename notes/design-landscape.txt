@@ -1084,3 +1084,28 @@ completion is not a certificate that the requested ranges were deallocated,
 much less that physical erase work finished or writable capacity was reserved
 for a subsequent command. This is the cited revision's contract, not evidence
 of Carter's SSD's negotiated capabilities or actual controller policy.
+
+TIMEOUT CLOCKS HAVE DIFFERENT START EVENTS
+
+The same NVM Command Set revision, section 4.1.3.3 Figure 97, defines TLER in
+100-ms units, zero meaning no timeout. Its clock starts when error-recovery
+actions begin during command processing, not at submission. Section 3.3 ties
+the limit to the command's Limited Retry bit. This does not establish a deadline
+for ordinary controller GC or resource acquisition. At the Linux pin core.c:1026
+sets NVME_RW_LR for REQ_FAILFAST_DEV or REQ_RAHEAD, not every read/write.
+
+The host clock also needs an exact event: pci.c nvme_prep_rq sets up the command
+and maps data/metadata before nvme_start_request calls blk_mq_start_request.
+block/blk-mq.c:1357 calls blk_add_timer, then marks the request IN_FLIGHT.
+block/blk-timeout.c:128 sets deadline = jiffies + timeout; queue timer scheduling
+has rounding/slack. This is not an exact-time execution guarantee for the
+timeout handler. pci.c nvme_queue_rq only subsequently takes the submission
+queue lock, copies the command, and invokes nvme_write_sq_db. The batch path
+also prepares/starts requests before submitting its accumulated list.
+
+Therefore the timed interval is not pure device execution: it includes the
+post-start host submission interval and time until the host handles completion,
+while excluding earlier filesystem waits and preparation before start. Do not
+interpret a timeout as a measurement of GC duration. Controller internal GC
+progress and its error-recovery start remain separate, generally unobserved
+events in this source account.
