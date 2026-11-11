@@ -886,3 +886,22 @@ maps that bit to -EIO and aborts. That boundary discards the status distinction
 for this decision. Neither route's control-flow predicate establishes that
 unrelated data is damaged or that retry/local failure cannot be sound. Actual
 statuses reachable at these completions still depend on the lower-layer path.
+
+NVME REQUEST COMPLETION IS ALREADY A POLICY BOUNDARY
+
+At the same pin drivers/nvme/host/core.c nvme_decide_disposition completes an
+error request if no-retry is requested, the status has DNR, or the retry limit
+has been reached. Otherwise authentication/path failover/queue-dying cases are
+distinguished before ordinary retry. nvme_retry_req increments retries and
+requeues, with a controller-directed delay when supplied. Therefore a filesystem
+error may follow retries or may arrive without them; neither 'first device
+error' nor 'all recovery exhausted' is generally justified by its presence.
+
+nvme_error_status is another lossy conversion. For example WRITE_FAULT,
+READ_ERROR, UNWRITTEN_BLOCK, ACCESS_DENIED, READ_ONLY and COMPARE_FAILED all map
+to BLK_STS_MEDIUM. The status label 'medium' is therefore not by itself evidence
+of physically damaged media. These are mapping cases, not a claim that every
+case is reachable for an ordinary filesystem write. Device status, host retry
+decision, block result and filesystem response must remain separate observations.
+Timeout/reset paths and controller-specific behavior are not covered by this
+completion-path inspection.
