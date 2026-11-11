@@ -4,6 +4,43 @@ Purpose: preserve the research direction, design discussion, corrections, and
 current implementation boundaries. This is a session record, not a claim that
 the intended reference is complete. Source/code outrank status claims below.
 
+CURRENT TASK -- 2026-11-11
+
+Produce a SPECIFICATION of the actual Linux filesystem/storage system.
+Carter: "the ovjext we want is a spec lol".
+
+Motivation: characterize filesystem reliability. Scope: full paths of
+filesystem operations across Btrfs, ext4, XFS, shared kernel components,
+and relevant memory/storage/device interfaces. Describe actual behavior,
+including concurrency, visibility, durability, failures, retries and recovery;
+make POSIX, non-POSIX and filesystem-specific differences understandable.
+
+Specify the pieces and their connections. Define what operations MEAN, with
+denotations built on denotations, so a reader can calculate through operation
+sequences and the degrees of freedom in their behavior. Clarity of reading
+off meanings is priority 1. Include each relevant component's memory and
+consistency semantics, explicit abstraction assumptions, and backrefs locating
+its embodiment in the implementation. Enough content for pen-and-paper/LaTeX
+derivations; not necessarily every implementation detail.
+
+The spec may use well-factored prose, equations and language encodings. Its
+code should typecheck. A fully runnable simulator is not a prerequisite.
+Copatterns/GADTs and interacting stateful objects are candidate encodings,
+not mandatory architecture. Recover latent correctness conditions at the
+relevant layers, but do not replace descriptions/denotations with a proof
+project. Cost accounting, synthetic schedules, model checking, experiments
+and improvements are uses of the spec, not substitutes for it.
+
+Do not substitute source tours, opaque request signatures, test fixtures,
+toy examples, product surveys, or accumulating research notes for the spec.
+Existing code and notes are partial material to assess and incorporate, not
+evidence that the deliverable already exists. Defined abstractions are allowed;
+arbitrary helper answers must not masquerade as meanings of actual components.
+
+Work interactively from Carter's words. Show substantive spec/type choices
+inline before adopting a redesign. Automatic continuation is not approval of
+an unanswered proposal. Preserve and version work; mark gaps honestly.
+
 WHAT WE ARE MAKING
 
 Carter: "describe the pieces and how they connect, so we have a compressed
@@ -15,10 +52,12 @@ their shared kernel machinery, and relevant storage/device behavior. Describe
 what they do, including failure, retry, concurrency, visibility, durability,
 and recovery. Do not first choose what they ought to promise.
 
-The reference must make each component's meaning readable and executable, and
-show how its interactions connect to other components. A reader should be able
-to calculate a chosen execution on paper, write the derivation in LaTeX, and
-execute the corresponding definitions. Readability of meanings is priority 1.
+The reference must make each component's meaning readable and show how its
+interactions connect to other components. A reader should be able to calculate
+a chosen execution on paper and write the derivation in LaTeX. Carter initially
+asked for executable pieces, then explicitly allowed a well-named, abstracted,
+factored semantic account that need not run but should still typecheck.
+Readability of meanings is priority 1.
 It need not reproduce every kernel detail before any part becomes useful.
 Dependencies may remain explicit parameters; an unexpanded dependency is not
 permission to substitute a convenient result without stating the assumption.
