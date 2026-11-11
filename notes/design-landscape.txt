@@ -612,3 +612,35 @@ expansion. There is no normal syscall response or opportunity for the faulting
 thread to catch this as a userspace SIGSEGV on that path. The source explicitly
 notes possible leaked references after oops: task death is not kernel rollback.
 This is a conditional x86 path, not an architecture-independent BUG theorem.
+
+BTRFS ERROR RESPONSE: READ-ONLY, TRANSACTION ABORT, AND FATAL PATHS
+
+Pinned messages.c:120 __btrfs_handle_fs_error first suppresses EROFS when the
+superblock is already read-only. Otherwise it reports the error and writes
+fs_info->fs_error with WRITE_ONCE. Before SB_BORN, or if already read-only, it
+then returns without the full transition. On the remaining path it stops discard
+and calls btrfs_set_sb_rdonly. super.h:26 sets SB_RDONLY and then the distinct
+BTRFS_FS_STATE_RO bit. This is not ext4's emergency-read-only bit: ext4's handler
+explicitly avoids setting SB_RDONLY. No atomic joint snapshot of these Btrfs
+writes is asserted. The Btrfs source explicitly leaves running device replacement
+uncanceled to avoid deadlock; forced read-only is not all I/O having stopped.
+
+transaction.h:257 btrfs_abort_transaction atomically tests/sets the per-filesystem
+TRANS_ABORTED bit. The first-hit path may WARN_ON before invoking the helper;
+global warning panic policy therefore matters before helper-side abort writes.
+transaction.c __btrfs_abort_transaction normalizes its first-hit sign encoding,
+writes the handle's aborted field and shared transaction's aborted field,
+reports the first hit, wakes both transaction waitqueues, then calls the error
+handler above. These are ordered steps, not an instantaneous rollback. Cleanup
+and the eventual caller's error result depend on the enclosing end/commit path.
+
+Separately, messages.h btrfs_panic calls __btrfs_panic and then BUG(). In
+messages.c:280 the helper calls panic() if PANIC_ON_FATAL_ERROR is selected;
+otherwise it reports and returns to that BUG(). Thus the fatal macro is not an
+ordinary returned error even with the panic option disabled. Do not confuse
+this fatal entry point with __btrfs_handle_fs_error's read-only response.
+
+Cross-filesystem comparison must retain the state being changed and the caller
+continuation: ext4 emergency RO, XFS mount shutdown, Btrfs superblock RO, shared
+transaction abort, task death and kernel panic are distinct. None of these names
+alone specifies the fate of already-submitted I/O or the durable filesystem.
