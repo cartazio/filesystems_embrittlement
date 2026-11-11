@@ -6,7 +6,28 @@
 module Ext4ErrorPolicy where
 
 import Control.Monad (unless, when)
+import Data.Maybe (isJust)
 import Data.Void (Void, absurd)
+
+-- ext4.h:2439-2456. These queries are ordered observations, not an assertion
+-- that both flags were read in one coherent snapshot. Shared flag storage is
+-- supplied by their interpretation.
+data EmergencyFailure = ShutdownEIO | EmergencyEROFS
+  deriving (Eq, Show)
+
+data EmergencyQueries m filesystem = EmergencyQueries
+  { forcedShutdown :: filesystem -> m Bool
+  , emergencyReadOnlyFlag :: filesystem -> m Bool
+  }
+
+queryEmergencyState
+  :: Monad m
+  => EmergencyQueries m filesystem -> filesystem -> m (Maybe EmergencyFailure)
+queryEmergencyState queries filesystem = do
+  shutdown <- forcedShutdown queries filesystem
+  if shutdown then pure (Just ShutdownEIO) else do
+    readOnly <- emergencyReadOnlyFlag queries filesystem
+    pure (if readOnly then Just EmergencyEROFS else Nothing)
 
 -- 'error' here is a positive error number, as passed to ext4_handle_error.
 -- Diagnostics carry the original error context through the interpreter;
@@ -19,7 +40,7 @@ data Operations m filesystem journal error = Operations
   , markFilesystemError :: filesystem -> m ()
   , warnOnError :: filesystem -> m Bool
   , warnOnce :: m ()
-  , emergencyReadOnly :: filesystem -> m Bool
+  , emergencyQueries :: EmergencyQueries m filesystem
   , abortJournal :: journal -> error -> m ()
   , deviceReadOnly :: filesystem -> m Bool
   , saveErrorInformation :: filesystem -> error -> m ()
@@ -49,7 +70,7 @@ handleError ops filesystem forceReadOnly err = do
   warning <- warnOnError ops filesystem
   when warning (warnOnce ops)
   unless keepRunning $ do
-    alreadyReadOnly <- emergencyReadOnly ops filesystem
+    alreadyReadOnly <- emergencyReadOnlyFlag (emergencyQueries ops) filesystem
     unless alreadyReadOnly $ case journal of
       Nothing -> pure ()
       Just j -> abortJournal ops j err
@@ -68,7 +89,7 @@ handleError ops filesystem forceReadOnly err = do
     shuttingDown <- systemGoingDown ops
     unless shuttingDown (absurd <$> panicFilesystem ops filesystem)
   -- This is a fresh query, not the earlier answer cached across effects.
-  alreadyReadOnly <- emergencyReadOnly ops filesystem
+  alreadyReadOnly <- emergencyReadOnlyFlag (emergencyQueries ops) filesystem
   unless (alreadyReadOnly || keepRunning) $ do
     announceReadOnly ops filesystem
     setEmergencyReadOnly ops filesystem
@@ -80,7 +101,6 @@ data StandardErrorOperations m filesystem journal = StandardErrorOperations
   { policy :: Operations m filesystem journal Int
   , negativeEROFS :: Int
   , negativeEFSCORRUPTED :: Int
-  , emergencyState :: filesystem -> m Bool
   , currentHandlePresent :: m Bool
   , superblockReadOnly :: filesystem -> m Bool
   , printErrorIfRateAllows :: filesystem -> Int -> m ()
@@ -94,8 +114,8 @@ standardError
   -> Int
   -> m ()
 standardError ops filesystem errno = do
-  emergency <- emergencyState ops filesystem
-  unless emergency $ do
+  emergency <- queryEmergencyState (emergencyQueries (policy ops)) filesystem
+  unless (isJust emergency) $ do
     suppress <- if errno == negativeEROFS ops
       then do
         hasHandle <- currentHandlePresent ops

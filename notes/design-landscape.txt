@@ -452,3 +452,78 @@ The metadata report normalizes errno separately from the value passed to policy;
 zero uses EFSCORRUPTED for that report. ABI errno constants remain parameters.
 This is checked control-flow composition, not an implementation of the state
 queries. An errno by itself does not determine the wrapper's effects.
+
+EMERGENCY QUERY AND RENAME ADMISSION
+
+The query is not inherently Boolean. ext4.h:2439-2456 defines forced shutdown
+and emergency read-only as separate flag observations; ext4_emergency_state
+checks shutdown first (EIO), then emergency read-only (EROFS), otherwise zero.
+Ext4ErrorPolicy now retains these cases in queryEmergencyState and uses presence
+of an error only at the standardError caller that tests truthiness. The ordered
+queries do not assert simultaneous snapshot observation of the flags.
+
+namei.c:4195-4219 ext4_rename2 calls this query and immediately returns its error
+before flag validation, encryption preparation and dispatch to cross_rename or
+rename. ext4_dir_inode_operations.rename points to ext4_rename2 (:4235). Thus
+the VFS callback edge is to this entry wrapper, not directly to ext4_rename.
+An error policy that sets emergency read-only can affect later operation
+admission through this same state. This accounts for a specific connection;
+global writability still depends on other state and paths.
+
+The policy and its standard-error wrapper now share one EmergencyQueries
+dependency instead of accepting unrelated Boolean callbacks for the same flag.
+Ext4SetEntry.withStandardErrorPolicy connects its reportStandardError field to
+that wrapper through the directory inode's filesystem projection (inode->i_sb).
+This is a typed connection between the recovered pieces. Other component
+effects remain parameters, including the relation between setting a flag and
+observing it under the selected memory semantics.
+
+Ext4RenameDispatch.hs records ext4_rename2 using that emergency query. Its
+ordered branches are emergency error, unsupported flag bits, encryption
+preparation error, then exchange/ordinary dispatch. Flag constants are anchored
+to include/uapi/linux/fs.h:59-61. It does not claim that all combinations of
+recognized bits are legal: earlier VFS checks remain part of the full path.
+The ordinary and exchange bodies remain explicit dependencies; source and
+destination directory/entry identities are retained in the argument record.
+
+VFS PATH ABOVE THE FILESYSTEM CALLBACK
+
+Pinned fs/namei.c:6265 filename_renameat2 rejects unknown flag bits and rejects
+EXCHANGE combined with NOREPLACE or WHITEOUT before pathname lookup. It resolves
+both parents, checks mount identity/final-component categories, obtains mount
+write access, starts renaming, checks trailing-slash cases and path security,
+then calls vfs_rename (:6344). Ordinary rename/renameat supply zero flags
+(:6376-6388). This is broader than ext4_rename2's supported-bit check.
+
+The outer function includes delegation-break retry at :6348-6351 and stale
+lookup revalidation at :6355-6363. These retry different portions of the path;
+neither is defined as restarting the entire operation from an unchanged state.
+Their helper effects and validity conditions still need expansion.
+
+vfs_rename's same-object return (:6110-6111) precedes the filesystem callback
+(:6226), so a call taking that branch never reaches ext4_rename2's emergency
+query. Earlier pathname, mount-write and security checks still apply; do not
+infer that a same-object syscall must succeed in every emergency/read-only case.
+The placement of a condition in the path matters as much as its local formula.
+
+RETRY CONDITIONS AND HELD STATE
+
+include/linux/namei.h:216 retry_estale is exactly error == -ESTALE and absence
+of LOOKUP_REVAL. filename_renameat2 sets LOOKUP_REVAL before repeating parent
+resolution. This prevents another retry through that same predicate once the
+bit is set; it says nothing about helper termination or delegation retries.
+Only exits reaching that predicate participate: the initial old-parent lookup
+error returns directly, for example. Do not describe every ESTALE as retried.
+
+With CONFIG_FILE_LOCKING, filelock.h:540 try_break_deleg invokes a nonblocking
+delegation break. EWOULDBLOCK with a supplied delegated_inode saves the inode
+and holds inode/superblock references. break_deleg_wait (:554) calls the blocking
+form, drops those references, clears the saved inode and returns its result.
+In filename_renameat2 the rename locks are released before this wait; successful
+wait retries preparation using the already-held parent paths and mount-write
+access. It does not reuse the old resolved child dentries or imply rollback.
+
+Without CONFIG_FILE_LOCKING, is_delegated is false and try_break_deleg returns
+success; the wait helper is a BUG path. Configuration therefore changes the
+available interaction paths, not just their timing. These are source-derived
+connections; break_deleg's underlying lease interactions remain unexpanded.
