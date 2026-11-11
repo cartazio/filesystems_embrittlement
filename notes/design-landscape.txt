@@ -1139,10 +1139,12 @@ support for the feature itself. Mandatory support does not establish a nonzero
 configured TLER value or Limited Retry on every command. Earlier revisions and
 the specific device's capabilities have not been checked here.
 
-Carter challenged the practical relevance of the high-load case. The cited
-near-full sustained logging workload demonstrates a reported incident, not its
-prevalence under ordinary desktop or external-drive workloads. Do not infer
-either that such stalls are common or that an extreme workload is necessary.
+Carter clarified that this is a good illustrative failure to explore, albeit
+hard to cause accidentally even in production. The prior note saying he
+challenged its practical relevance was an assistant misinterpretation. Explore
+the component semantics and synthetic schedules; prevalence is not a gate for
+this investigation. Separately, the cited near-full sustained logging incident
+does not measure prevalence or establish a necessary minimum triggering load.
 Likewise loss of I/O service is not evidence of permanent hardware bricking.
 The phrase 'USB brick' has not established a USB-to-NVMe enclosure topology;
 that was an assistant interpretation. If the path is USB mass storage, the
@@ -1166,3 +1168,24 @@ ordered extents, retains EIO from ORDERED_IOERR without abandoning the remaining
 waits, and returns ret_wb in preference to that error. Thus completion and
 success have separate source embodiments. This is not a proof that all data
 write errors remain file-local or that every transaction commit succeeds.
+
+ABORT RACE AS AN ILLUSTRATIVE SCHEDULE
+
+NVM Express Base Specification 2.0d section 5.1, read from extracted PDF text:
+https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-2.0d-2024.01.11-Ratified.pdf
+Abort is best effort. Its completion's Dword 0 bit 0 distinguishes target
+aborted (zero) from not aborted (one); this is separate from Abort command
+status. Successful target abortion requires the target's Command Abort
+Requested completion to be posted before the Abort completion is posted.
+Posting order across queues is not automatically host observation order.
+
+Illustrative schedule, not a measured execution or fully verified model:
+W remains outstanding beyond the host deadline; Linux's poll finds no
+completion; Linux submits Abort(W); W completes successfully before Abort
+can abort it; Abort reports target not aborted. The target's successful
+completion still selects COMPLETE in core.c nvme_decide_disposition. The
+timeout alone is therefore not a filesystem error result. The cause of W's
+delay may be supplied as a hypothetical GC stall without claiming a measured
+firmware execution. A different schedule can take Abort/reset/retry branches.
+At the Linux pin, pci.c:2044 abort_endio logs the Abort command's status, not
+the Dword 0 target-aborted bit, then releases its abort slot and request.
