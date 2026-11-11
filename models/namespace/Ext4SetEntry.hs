@@ -4,6 +4,9 @@
 -- Component meanings are explicit parameters. This is not a full rename or
 -- an assertion that each action below is atomic. 'm' supplies the surrounding
 -- effect semantics, including any interference allowed between interactions.
+-- In particular m must be able to represent non-returning effects if its
+-- error policy includes panic: reportStandardError is not necessarily a log
+-- followed by return. See fs/ext4/super.c:969 and :707 at the same pin.
 module Ext4SetEntry where
 
 -- A semantic view of the ext4_renament fields used by this helper.

@@ -410,3 +410,45 @@ for tracing/debug annotations are omitted; no extra atomic boundary is asserted.
 The supplied effect semantics must account for dependencies/interference. This
 module typechecks with -Wall -Werror but has not been differentially compared
 with the C function. Its abstract dependencies are not yet full definitions.
+
+ERROR POLICY CONNECTS THE PATH TO SYSTEM-WIDE RELIABILITY
+
+At the same pin, fs/ext4/super.c:969 __ext4_std_error can return early for
+emergency state, or EROFS with no current journal handle on a read-only sb.
+Otherwise it reports metadata error and invokes ext4_handle_error (:707).
+That handler sets EXT4_ERROR_FS, may warn, conditionally aborts the journal,
+and records error information if the block device is writable. Continuing
+journaled filesystems may defer superblock update to work; otherwise it calls
+ext4_commit_super. These are stateful interactions, not only diagnostics.
+
+ERRORS_PANIC with !system_going_down invokes panic. Otherwise, existing emergency
+read-only state or continue_fs returns; the remaining path sets the internal
+EXT4_FLAGS_EMERGENCY_RO flag. The source explicitly avoids setting SB_RDONLY
+there. Thus 'operation returned an errno', 'filesystem remains writable', and
+'system continues execution' require distinct observations in this path.
+This is configured behavior; it does not assert the user's machine uses any
+particular option or that every errno reaches this handler.
+
+Ext4SetEntry's ambient effect parameter must represent non-returning behavior
+when such an error policy is supplied. Instantiating it solely with the total
+snapshot Transaction type would omit panic; that type remains a deliberately
+separate candidate semantics, not a faithful interpreter for this entire path.
+
+Ext4ErrorPolicy.hs records the ext4_handle_error control flow with abstract
+queries/effects, including a fresh emergency-read-only query after error
+recording and the possible panic. panicFilesystem returns m Void: the interface
+provides no normal returned value from which to resume that branch. This is a
+typing of the intended behavior, not a proof of an interpreter's correctness
+or Haskell totality. The positive error passed into this component is negated
+by its JBD2 abort interpretation; diagnostic context is carried by the supplied
+operations. The module passed -Wall -Werror -fno-code. These abstract operations
+still need their meanings; the definition is not a finished whole-path model.
+
+standardError in Ext4ErrorPolicy.hs now connects the reporting wrapper to
+handleError. It preserves the early emergency-state exit and the conjunction
+EROFS/no-current-handle/read-only-superblock before suppressing reporting.
+Rate-limited printing does not gate metadata-error reporting or policy handling.
+The metadata report normalizes errno separately from the value passed to policy;
+zero uses EFSCORRUPTED for that report. ABI errno constants remain parameters.
+This is checked control-flow composition, not an implementation of the state
+queries. An errno by itself does not determine the wrapper's effects.
