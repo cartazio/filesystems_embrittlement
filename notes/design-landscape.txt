@@ -958,3 +958,21 @@ comparison of identified branches, not all fsync calls or all flushes in each
 filesystem. The same user action (saving with fsync) can select different paths
 depending on pending metadata/log work. A complete account must retain those
 conditions rather than assign one failure response to the syscall name.
+
+BTRFS FSYNC LOGGING FAILURE CAN SELECT FULL-COMMIT FALLBACK
+
+At the pin tree-log.c:3425 btrfs_sync_log's update_log_root failure branch sets
+the full-commit marker, waits for the log extents and exits; ENOSPC is explicitly
+excluded from its error-print branch, not from fallback. This branch does not
+itself call btrfs_abort_transaction. In file.c btrfs_sync_file, a nonzero
+btrfs_sync_log result leads toward a full transaction commit rather than direct
+success or unconditional filesystem shutdown. When needed it first ends its
+handle, waits for ordered data and attaches to the transaction again; errors
+in those steps can exit before commit. btrfs_log_dentry_safe's negative returns
+also select full-commit handling in this caller.
+
+Thus failure of the file-specific logging route is not identical to failure of
+the filesystem transaction. The fallback may itself fail or encounter an
+already-aborted transaction; neither success nor unchanged filesystem state is
+guaranteed by selecting it. This is another concrete reason not to equate a
+space-related failure while saving with forced-read-only admission state.
