@@ -756,3 +756,36 @@ Consequently 'metadata I/O error -> shutdown' was too coarse as a causal rule.
 Recovery context, sync/async ownership, prior error history, retry policy and
 unmount state participate. Unlimited retries also do not prove useful progress:
 the system can remain write-impaired without entering the shutdown flag state.
+
+ORDINARY WORKLOAD BOUNDARY: BTRFS SNAPSHOT RESERVATION FAILURE
+
+ioctl.c:770 create_snapshot reserves metadata before starting its transaction.
+Its btrfs_subvolume_reserve_metadata call passes use_global_rsv=false; on failure
+it frees pending-snapshot resources and returns the error, without calling
+btrfs_abort_transaction on that branch. root-tree.c:490 performs optional qgroup
+reservation and btrfs_block_rsv_add with BTRFS_RESERVE_FLUSH_ALL. The helper only
+tries the global reserve on ENOSPC when use_global_rsv is true, which this caller
+does not request. Thus reservation ENOSPC is not itself an unconditional abort.
+The reservation helper's reclaim/flush effects remain dependencies: no claim
+that all failures arising during that work stay local has been established.
+
+After successful reservation, snapshot creation starts a transaction and calls
+btrfs_commit_transaction. This is distinct from the internal snapshot-tree
+update failures already observed aborting the transaction. The everyday workload
+name 'snapshot' cannot select one outcome without identifying the failed stage.
+
+EXT4 JOURNAL-WRITE FAILURE: FORCED PATH EVEN WITH ERRORS_CONT
+
+At the pin fs/jbd2/commit.c:837 and :880 collect write-I/O failures from journal
+metadata/control buffers into -EIO, then :892 calls jbd2_journal_abort. Commit
+record submission/wait failures also call journal_abort at :904/:915. These
+branches do not implement the XFS metadata-buffer retry policy described above;
+they concern journal writes, not the same home-location writeback stage.
+
+fs/ext4/ext4_jbd2.c ext4_journal_check_start detects an aborted journal and calls
+ext4_abort before returning -EROFS. ext4.h:3385 defines ext4_abort as
+__ext4_error(..., force_ro=true, ...); super.c forwards that value to
+ext4_handle_error. Its keep-running decision is !force_ro && ERRORS_CONT, so
+ERRORS_CONT does not prevent this forced transition. Panic policy can still
+terminate the path instead. Journal abort and ext4 emergency-RO are separate
+state changes, potentially observed by different callers at different times.
