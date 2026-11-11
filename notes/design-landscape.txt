@@ -670,3 +670,26 @@ Reference holders are responsible for later callback processing. Therefore
 shutdown admission, callback/resource cleanup, and physical I/O completion are
 distinct milestones. The callback processor, last-reference paths and block
 completion remain dependencies, not an inferred all-I/O-quiescent postcondition.
+
+XFS CALLBACK MEANING IS STATE-DEPENDENT, NOT IMPLIED BY ITS NAME
+
+At xfs_log_cil.c:975 xlog_cil_committed samples xlog_is_shutdown into abort.
+On abort it wakes checkpoint waiters before processing items. Its call to
+xlog_cil_ail_insert passes that sampled abort value: the latter marks items
+XFS_LI_ABORTED, honors item-specific release/committed callbacks, and for items
+still needing processing skips insertion into the active-item list and calls
+iop_unpin with the abort argument. The same function named 'committed' therefore
+participates in failure cleanup; reaching it is not evidence of durable commit.
+Busy-extent clearing is also passed a discard flag gated by !abort.
+
+The deferred path is concrete: xfs_log.c xlog_state_release_iclog decrements
+ic_refcnt; if shutdown is observed, its last-reference branch invokes shutdown
+callbacks, and the function returns -EIO. On that branch it does not proceed to
+the normal WANT_SYNC -> SYNCING transition and xlog_sync call. This suppresses
+submission through this path; it says nothing by itself about earlier requests.
+
+Separately xlog_cil_set_ctx_write_state publishes commit_lsn and wakes commit
+waiters after attaching the callback and holding a log-buffer reference. This
+is assignment of a commit record's log position, not its I/O completion. Source
+names containing 'commit' cover distinct events that the account must name by
+their actual state changes. Item-specific unpin effects remain unexpanded.
