@@ -1189,3 +1189,26 @@ delay may be supplied as a hypothetical GC stall without claiming a measured
 firmware execution. A different schedule can take Abort/reset/retry branches.
 At the Linux pin, pci.c:2044 abort_endio logs the Abort command's status, not
 the Dword 0 target-aborted bit, then releases its abort slot and request.
+
+MATCHED DATA-WRITE COMPLETION BRANCHES: EXT4 AND XFS
+
+At the Linux pin, ext4/page-io.c:635 ext4_iomap_finish_ioend converts bio status
+to errno. On error it aborts the journal iff DATA_ERR_ABORT is enabled and
+ext4_emergency_state is false, then goes to cleanup. This is a file-data
+completion path, distinct from journal-block I/O failure. jbd2/commit.c:764
+logs an error returned by journal_finish_inode_data_buffers and clears its
+local err before continuing; that does not erase a mapping error or reverse
+an abort initiated elsewhere. These are branch-local observations, not a
+blanket statement about every ext4 data mode or completion route.
+
+xfs/xfs_ioend.c:200 xfs_end_ioend_write (non-zoned route) returns EIO through
+iomap_finish_ioends if the filesystem is already shut down. Otherwise, on
+bio error, shared/COW ioends invoke xfs_reflink_cancel_cow_range and
+xfs_bmap_punch_delalloc_range before finishing with the error; non-shared
+ioends go directly to finish. This branch does not directly force shutdown.
+The COW cleanup helpers may themselves have transactional failure paths and
+have not been transitively audited here. On successful data I/O the function
+instead performs COW remapping or unwritten conversion, and buffered append
+size updates where needed. Those metadata effects have separate failure paths.
+Do not substitute the previously traced XFS log-I/O shutdown rule for this
+ordinary data-I/O completion rule.
