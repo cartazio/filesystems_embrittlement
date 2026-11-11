@@ -940,3 +940,21 @@ sufficient in all layouts. The predicate establishes the implementation's
 admission rule, not that all data on a flagged device was lost or that retry or
 narrower operation refusal would be unsound. Flush status supplies uncertainty
 about persistence, not an inventory of which preceding writes reached media.
+
+FSYNC FLUSH FAILURE DOES NOT UNIFORMLY ESCALATE
+
+At the pin ext4/fsync.c ext4_sync_file can issue a separate device flush when
+needs_barrier is set. Its failed result is selected only if no earlier error
+is already selected, then returned; that branch does not call filesystem error
+handling. XFS xfs_file_fsync similarly returns blkdev_issue_flush directly when
+no log flush occurred. These are operation-error paths, distinct from their
+journal/log failure escalation paths. Concurrent or lower-layer failures can
+still independently affect filesystem state; no global unchanged-state claim
+is implied by the absence of an escalation call in these branches.
+
+Contrast Btrfs write_all_supers' device-barrier failure path above: when its
+redundancy check fails it explicitly aborts the shared transaction. This is a
+comparison of identified branches, not all fsync calls or all flushes in each
+filesystem. The same user action (saving with fsync) can select different paths
+depending on pending metadata/log work. A complete account must retain those
+conditions rather than assign one failure response to the syscall name.
