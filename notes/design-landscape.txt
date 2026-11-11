@@ -905,3 +905,20 @@ case is reachable for an ordinary filesystem write. Device status, host retry
 decision, block result and filesystem response must remain separate observations.
 Timeout/reset paths and controller-specific behavior are not covered by this
 completion-path inspection.
+
+BTRFS REDUNDANT-WRITE FAILURE AGGREGATION
+
+At the pin bio.c clone_write_end_io_work counts a failed constituent write in
+bioc->error. orig_write_end_io_work also accounts for the original write and
+reports IOERR upward only when the aggregate error count exceeds bioc->max_errors;
+otherwise it reports OK. volumes.c supplies that threshold from the mapped
+chunk's I/O geometry (including adjustments for device replacement). A single
+failed constituent write therefore does not imply a failed logical write.
+This is an implemented narrower response, not proof of every profile's recovery
+properties. No RAID profile or tolerance is assumed for Carter's machine.
+
+Superblock persistence has separate checks: disk-io.c write_all_supers sets its
+write-error threshold from superblock device count minus one; device barriers
+are checked separately before those writes. Do not transfer the ordinary
+mirrored-write threshold to flush or superblock behavior. In particular, neither
+'one copy failed' nor 'another copy succeeded' alone decides full commit success.
