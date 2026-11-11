@@ -1147,3 +1147,22 @@ Likewise loss of I/O service is not evidence of permanent hardware bricking.
 The phrase 'USB brick' has not established a USB-to-NVMe enclosure topology;
 that was an assistant interpretation. If the path is USB mass storage, the
 native PCIe NVMe host-driver trace is not its host recovery implementation.
+
+BTRFS ORDERED COMPLETION: DEPENDENCY SATISFACTION VERSUS ERROR OBSERVATION
+
+At the Linux pin, inode.c:3194 btrfs_finish_one_ordered checks ORDERED_IOERR
+before joining a transaction and jumps to cleanup with EIO. Cleanup marks the
+error, drops extent maps, conditionally releases reserved space (excluding
+NOCOW and PREALLOC), and removes the ordered extent. This direct branch has no
+transaction-abort call; not every cleanup helper's transitive behavior has been
+audited. Later metadata-update failures in the same function explicitly abort.
+
+ordered-data.c btrfs_remove_ordered_extent sets ORDERED_COMPLETE, clears
+ORDERED_PENDING, and, if pending and a running transaction exists, decrements
+pending_ordered and wakes its waiter at zero. The corresponding transaction.c
+wait near line 2425 waits on the count, not an aggregate success result.
+Separately, ordered-data.c:891 btrfs_wait_ordered_range waits for writeback and
+ordered extents, retains EIO from ORDERED_IOERR without abandoning the remaining
+waits, and returns ret_wb in preference to that error. Thus completion and
+success have separate source embodiments. This is not a proof that all data
+write errors remain file-local or that every transaction commit succeeds.
