@@ -1220,6 +1220,28 @@ shared-storage substrate without specialized NVMe fabric gear. The assistant
 initially pursued an uncertain-completion analogy instead; that was not the
 intended emphasis. No Ceph deployment or project replacement was requested.
 
+Further clarification from Carter: specifically filesystems backed by S3,
+not simply applications using blob APIs or Iceberg tables. Keep direct
+object-key adapters distinct from filesystems with a separate metadata service.
+
+JuiceFS Community cache documentation, read 2026-11-11 (current, not a pinned
+implementation), describes default upload-before-metadata-commit ordering.
+With client --writeback enabled, data is staged locally, metadata committed,
+and data uploaded asynchronously. It explicitly documents data loss if staged
+data is lost before upload, and remote-reader timeout/I/O errors when uploads
+lag. Thus local staging can hold the only data copy; it is not necessarily a
+disposable replica. This is distinct from FUSE -o writeback_cache.
+https://juicefs.com/docs/community/guide/cache/#client-write-cache
+
+The same page documents default close-to-open consistency and says enabling
+--open-cache weakens it. Its consistency-exceptions section distinguishes
+writer-local size visibility from committed state, including size rollback
+after failed flush. Remote data storage, metadata publication, local staging
+persistence, and reader cache validation must therefore remain separate in
+the account. The exact local persistence boundary of fsync under --writeback
+has NOT been established by source inspection or execution here.
+https://juicefs.com/docs/community/guide/cache/#consistency-exceptions
+
 Ceph's BlueStore configuration documentation explicitly says it uses raw block
 devices rather than creating/mounting a conventional filesystem on them, and
 describes RocksDB for internal metadata:
