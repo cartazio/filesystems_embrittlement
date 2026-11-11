@@ -591,3 +591,24 @@ call; its architecture/configuration-dependent process/system consequences are
 not yet recovered here. Without that escalation, mount shutdown permits ordinary
 error returns rather than inherently stopping the kernel or killing the caller.
 No current host/guest mask setting is asserted.
+
+X86 BUG/OOPS: CURRENT TASK DEATH IS A SEPARATE OUTCOME
+
+Pinned arch/x86/kernel/traps.c handle_bug continues past recognized warnings,
+but a fatal BUG follows invalid-op handling. Subject to trap notifiers and
+exception fixups, a kernel-mode trap reaches die(). dumpstack.c die initializes
+the fatal status to SIGSEGV; its notifier can suppress that status. oops_end
+(:375) may enter crash_kexec first, then does diagnostic/taint cleanup. With a
+nonzero fatal status it panics in interrupt context or under panic_on_oops;
+otherwise it calls rewind_stack_and_make_dead. entry_64.S:1490 switches back to
+the task stack and calls make_task_dead, not a userspace signal handler.
+
+kernel/exit.c:1027 make_task_dead has further panic conditions (interrupt/idle
+task, oops-count limit), a recursive-exit branch, and otherwise calls
+do_exit(signr). This path terminates the current task; it is not the ordinary
+fatal-signal do_group_exit path. Do not silently equate a task with all threads
+of its process. Thread-group and resource-cleanup consequences need further
+expansion. There is no normal syscall response or opportunity for the faulting
+thread to catch this as a userspace SIGSEGV on that path. The source explicitly
+notes possible leaked references after oops: task death is not kernel rollback.
+This is a conditional x86 path, not an architecture-independent BUG theorem.
