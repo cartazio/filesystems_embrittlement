@@ -1046,3 +1046,28 @@ expiry, an attempt's cancellation, and final completion of the block request
 must not be represented as one event. No fixed syscall latency follows from
 the nominal timeout multiplied by the retry limit: reset/queue waits and timer
 restart branches are separate contributors.
+
+SSD-SIDE EVIDENCE AND THE SPACE-RECLAMATION BOUNDARY
+
+Khatri and Chakrabarti, NVMe and PCIe SSD Monitoring in Hyperscale Data Centers,
+arXiv:2003.11267v1, section 6.2:
+https://arxiv.org/html/2003.11267v1#S6.SS2
+Read the full HTML text. Their Virident (non-NVMe PCIe) case correlates OS I/O
+service time with driver-reported GC block movement. They attribute foreground
+latency to exhaustion of free pages and on-demand GC; enabling idle-time GC was
+followed by no further incidents they attributed to GC. This is observational
+production evidence with an intervention, not a controlled latency experiment.
+Their separate NVMe logging-workload case reports 99% filesystem utilization,
+rising latency, then cessation of I/O service. An FTL reset restored performance
+but cleared all data. The report does not identify that model/firmware or supply
+a Linux command timeout/reset trace. Do not turn these two cases into a measured
+30-second NVMe GC event or a demonstrated ext4/Btrfs/XFS failure sequence.
+
+At the Linux pin, core.c:850 nvme_setup_discard translates block discard ranges
+to namespace logical-block ranges in Dataset Management, with NVME_DSMGMT_AD.
+This is explicit communication of ranges, not transmission of the filesystem's
+free-space counter. The driver constructs no request for an amount of erased
+physical flash. Controller reclamation scheduling and physical erase completion
+are not specified by this C function; protocol guarantees require their own
+source. Keep logical blocks freed by the filesystem, ranges communicated for
+deallocation, and physical pages ready for programming as distinct quantities.
