@@ -1259,6 +1259,18 @@ replacement intent; failure to create that intent can replace EAGAIN with an
 error. The transaction pointer is mutable across these rolls, not an immutable
 identifier for the entire cleanup operation.
 
+More precisely, xfs_defer_trans_roll first saves resources and can return an
+error before rolling, leaving the original transaction pointer. Once it calls
+xfs_trans_roll (xfs_trans.c:1012), that function duplicates the transaction and
+updates *tpp before attempting the old transaction's commit. Commit failure
+therefore returns the replacement through *tpp. Successful commit followed by
+xfs_log_regrant failure also returns that replacement. The wrapper restores
+held resources onto the returned transaction even when xfs_trans_roll failed.
+Consequently the semantic result must retain post-state on error: the errno
+alone does not identify the current transaction or ownership of held resources.
+This describes normal returns of the inspected functions, not termination or
+all transitive allocation/commit behavior.
+
 Concrete refcount dependency: xfs_refcount_free_cow_extent queues FREE_COW;
 xfs_refcount_update_finish_item invokes xfs_refcount_finish_one and propagates
 its error. libxfs/xfs_refcount.c:1399 has the explicit
