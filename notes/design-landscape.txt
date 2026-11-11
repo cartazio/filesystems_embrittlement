@@ -713,3 +713,25 @@ Fresh-mount recovery and the underlying fault's persistence remain separate
 questions. The branch does not establish permanent data loss or that a reboot
 alone repairs anything. It does establish an obstacle to restoring application
 writes in the existing filesystem instance, relevant especially for a root fs.
+
+PAIRED REMOUNT QUESTION: EXT4 AND XFS
+
+The Btrfs refusal alone is not evidence of worse recovery than other filesystems.
+At the same pin ext4 super.c:6762 checks emergency state when the requested
+SB_RDONLY value differs from the current value, rejecting that transition with
+-EROFS. Because emergency RO does not itself set SB_RDONLY, a request for rw
+may not even represent such a flag transition. No emergency-RO clear is present
+in the inspected remount path; searching the named emergency flag in fs/ext4
+finds its declaration, reader and error-handler setter. Do not equate an rw
+mount-option request with restored ability to mutate the filesystem.
+
+XFS xfs_super.c:2184 reconfiguration dispatches ro/rw transitions using its
+readonly state. xfs_remount_rw (:2038) clears readonly, not shutdown. The
+READONLY and SHUTDOWN bits are distinct in xfs_mount.h, and no xfs_clear_shutdown
+call is found in fs/xfs at this pin. Thus clearing ordinary readonly state is
+not recovery from forced shutdown. Helpers may reject a remount for additional
+reasons; no universal remount return value is claimed here.
+
+The compared fact is the distinction between ordinary access-mode changes and
+failure-state recovery, not equal error severity, frequency, durable outcomes,
+or recovery procedure. Establishing those requires matched fault/operation paths.
