@@ -1212,3 +1212,31 @@ instead performs COW remapping or unwritten conversion, and buffered append
 size updates where needed. Those metadata effects have separate failure paths.
 Do not substitute the previously traced XFS log-I/O shutdown rule for this
 ordinary data-I/O completion rule.
+
+CEPH / ICEBERG ASIDE: SHARED-STORAGE STACK, NOT JUST AN ANALOGY
+
+Carter clarified that the reference was to blob stores as an accessible
+shared-storage substrate without specialized NVMe fabric gear. The assistant
+initially pursued an uncertain-completion analogy instead; that was not the
+intended emphasis. No Ceph deployment or project replacement was requested.
+
+Ceph's BlueStore configuration documentation explicitly says it uses raw block
+devices rather than creating/mounting a conventional filesystem on them, and
+describes RocksDB for internal metadata:
+https://docs.ceph.com/en/latest/rados/configuration/bluestore-config-ref/#devices
+Read the Devices section; this URL identifies itself as development-version
+documentation. Therefore the assistant's earlier claim that ext4/XFS/Btrfs
+behavior necessarily remains underneath this object-store stack was wrong.
+Device behavior remains; local allocation/persistence responsibilities move
+into the object-store backend. Iceberg additionally needs a catalog/publication
+account, not merely a linear stack of data files over S3. This aside has not
+established the behavior of any specific deployed Ceph/Iceberg configuration.
+
+Separately verified, but not a substitute for Carter's intended connection:
+Iceberg 1.8.1 CommitStateUnknownException documents inability to confirm whether
+a commit applied. Ceph Pacific's librados documentation separates completion,
+operation return value, and callback completion. Its older complete/safe text
+and newer completion2 text are not reconciled here into current backend
+semantics; the release-note search did not resolve that ambiguity.
+https://iceberg.apache.org/javadoc/1.8.1/org/apache/iceberg/exceptions/CommitStateUnknownException.html
+https://docs.ceph.com/en/pacific/rados/api/librados/
