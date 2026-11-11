@@ -574,7 +574,8 @@ At the same pin, fs/xfs/xfs_fsops.c:489 xfs_do_force_shutdown sets mount shutdow
 state. A repeated caller waits through xlog_shutdown_wait and returns; the first
 caller invokes xlog_force_shutdown, emits diagnostics and reports filesystem
 shutdown. This is not an unmount. The comment's strong persistence/consistency
-claim is not established here: log shutdown and outstanding I/O need expansion.
+claim is not established here: the log shutdown expansion below still leaves
+outstanding device I/O unaccounted for.
 
 Concrete caller-visible admission checks occur in xfs_file.c:277 and :307:
 read_iter and splice_read return -EIO when mount shutdown is observed. At :1122
@@ -644,3 +645,28 @@ Cross-filesystem comparison must retain the state being changed and the caller
 continuation: ext4 emergency RO, XFS mount shutdown, Btrfs superblock RO, shared
 transaction abort, task death and kernel panic are distinct. None of these names
 alone specifies the fate of already-submitted I/O or the durable filesystem.
+
+XFS LOG SHUTDOWN: THREE DIFFERENT MILESTONES
+
+At the pin, xfs_log.c:3408 xlog_force_shutdown uses XLOG_SHUTDOWN_STARTED for
+single-caller exclusion. Before setting XLOG_IO_ERROR, it calls synchronous
+xfs_log_force unless the cause is log-I/O error or the log is in recovery.
+Thus shutdown may itself attempt log writes, depending on cause and state.
+The call's result is not used here; its completion is not proof of successful
+durability. The function's final Boolean reports log_error, not flush success.
+
+The XLOG_IO_ERROR transition occurs under l_icloglock. Afterward the function
+sets mount shutdown if needed, wakes log reservation queues and CIL waiters,
+processes shutdown callbacks, then wakes l_opstate waiters. In contrast,
+xfs_log_priv.h:502 xlog_shutdown_wait waits only for xlog_is_shutdown, which
+tests XLOG_IO_ERROR. A caller arriving after the bit is visible may satisfy
+that predicate before callback processing finishes. Waiting for this flag is
+not waiting for all cleanup or all device requests to complete.
+
+xfs_log.c:423 xlog_state_shutdown_callbacks skips iclogs with a nonzero
+reference count. For the others it extracts callbacks under l_icloglock,
+drops that lock to process them, reacquires it, and wakes write/force waiters.
+Reference holders are responsible for later callback processing. Therefore
+shutdown admission, callback/resource cleanup, and physical I/O completion are
+distinct milestones. The callback processor, last-reference paths and block
+completion remain dependencies, not an inferred all-I/O-quiescent postcondition.
