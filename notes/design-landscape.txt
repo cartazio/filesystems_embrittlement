@@ -865,3 +865,24 @@ injected NULL validates the downstream error path, not the frequency or natural
 reachability of that NULL under normal pressure. Pressure can also manifest as
 waiting. Do not infer 'low free RAM -> immediate ENOMEM -> readonly' from the
 presence of the filesystem's error branch.
+
+OBSERVED ERROR DOES NOT JUSTIFY THE RESPONSE
+
+Carter's correction: 'hardware error' does not establish that filesystem-wide
+write refusal is reasonable. These notes recover behavior, not necessity or
+proportionality. Establishing a justification would require the failed request,
+what its result establishes about state, remaining recovery options, affected
+invariants and why a narrower failure scope would not suffice. Missing recovery
+in the current implementation is not an impossibility result.
+
+Concrete information boundary at the pin: block/blk-core.c blk_errors preserves
+distinct errno mappings for timeout, transport, medium, protection, resource,
+offline and other statuses; blk_status_to_errno does not collapse all errors
+to EIO. XFS xlog_ioend_work uses that mapping, but its shutdown condition is
+any nonzero error. JBD2's journal_end_buffer_io_sync instead calls fs/buffer.c
+bio_endio_bh, which reduces bi_status to the Boolean (status == BLK_STS_OK).
+It records a buffer write-error bit; the inspected commit path subsequently
+maps that bit to -EIO and aborts. That boundary discards the status distinction
+for this decision. Neither route's control-flow predicate establishes that
+unrelated data is damaged or that retry/local failure cannot be sound. Actual
+statuses reachable at these completions still depend on the lower-layer path.
