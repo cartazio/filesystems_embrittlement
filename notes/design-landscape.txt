@@ -527,3 +527,31 @@ Without CONFIG_FILE_LOCKING, is_delegated is false and try_break_deleg returns
 success; the wait helper is a BUG path. Configuration therefore changes the
 available interaction paths, not just their timing. These are source-derived
 connections; break_deleg's underlying lease interactions remain unexpanded.
+
+PANIC IS A GLOBAL CONTROL TRANSFER, NOT A FILESYSTEM DUMP
+
+At the same kernel pin, ext4_handle_error calls kernel panic() when ERRORS_PANIC
+is selected and !system_going_down(). The filesystem argument identifies the
+error context; panic is not confined to that filesystem. kernel/panic.c vpanic
+can transfer to a loaded crash kernel through __crash_kexec and can perform an
+emergency restart according to panic_timeout. A diagnostic dump is conditional,
+not the meaning of panic, a rollback, or a coherent filesystem snapshot.
+The present panicFilesystem :: filesystem -> m Void records absence of an
+ordinary result; it does not yet account for outstanding I/O or crash capture.
+
+There is also an earlier route to panic. ext4_handle_error sets EXT4_ERROR_FS,
+then conditionally executes WARN_ON_ONCE before journal abort and error-info
+saving. include/asm-generic/bug.h defines the warning paths; lib/bug.c
+__report_bug handles the generic trap path, including suppression and the
+BUGFLAG_ONCE/BUGFLAG_DONE gate, before calling __warn. kernel/panic.c __warn
+calls check_panic_on_warn: panic_on_warn immediately panics; otherwise it reads
+warn_limit and atomically increments warn_count, panicking when the incremented
+count reaches a nonzero limit. These are kernel-wide state, not ext4 mount
+options. Exact warning routing also depends on build/architecture configuration.
+
+Consequently ERRORS_CONT alone does not guarantee normal return from this
+handler. An emitted warning can terminate it before subsequent error handling.
+The abstract warnOnce :: m () permits this, but does not yet specify the warning
+state or its transitions. A returning interpretation that merely records a log
+message would omit these source paths. The call-site once state, suppression,
+global warning policy and count are relevant inputs to a fuller denotation.
