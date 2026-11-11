@@ -5,6 +5,12 @@ Descriptive formal specifications of actual Btrfs, ext4, and XFS behavior:
 normal operations, failures, retries, cache state, persistence, and recovery.
 Use the specifications to derive experiments and investigate improvements.
 
+Start the specification at
+[Filesystem semantics specification, working draft v1](filesystem_spec_v1_20261111T173001NYC_6eca80af8d6a.txt).
+It currently defines error-sequence notification, its file-level connection,
+and a checked calculation. Full filesystem-operation paths remain incomplete;
+the draft marks those gaps rather than treating this component as the whole task.
+
 Read [research direction and discussion notes](notes/research-direction.txt)
 for the intended component reference, representation discussion, corrections,
 source links, current implementation boundaries, and continuation context.
