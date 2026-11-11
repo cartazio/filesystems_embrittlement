@@ -1240,3 +1240,37 @@ and newer completion2 text are not reconciled here into current backend
 semantics; the release-note search did not resolve that ambiguity.
 https://iceberg.apache.org/javadoc/1.8.1/org/apache/iceberg/exceptions/CommitStateUnknownException.html
 https://docs.ceph.com/en/pacific/rados/api/librados/
+
+XFS FAILED-COW-WRITE CLEANUP CAN ITSELF FAIL TRANSACTIONALLY
+
+At the Linux pin, xfs_end_ioend_write calls xfs_reflink_cancel_cow_range on
+shared/COW data error without replacing the original error with the helper's
+return value. The helper starts a rolling transaction, calls
+xfs_reflink_cancel_cow_blocks, then commits or cancels on error. For real COW
+extents, cancel_cow_blocks queues refcount/orphan removal and extent freeing,
+then calls xfs_defer_finish before removing the COW mapping/quota reservation.
+
+libxfs/xfs_defer.c:654 xfs_defer_finish_noroll routes intent-creation and
+transaction-roll errors, and finish-item errors other than EAGAIN, to an
+explicit xfs_force_shutdown(SHUTDOWN_CORRUPT_INCORE). xfs_defer_finish also
+forces shutdown on failure of its final dirty-transaction roll. EAGAIN is not
+the same case: xfs_defer_finish_one requeues unfinished work and creates a
+replacement intent; failure to create that intent can replace EAGAIN with an
+error. The transaction pointer is mutable across these rolls, not an immutable
+identifier for the entire cleanup operation.
+
+Concrete refcount dependency: xfs_refcount_free_cow_extent queues FREE_COW;
+xfs_refcount_update_finish_item invokes xfs_refcount_finish_one and propagates
+its error. libxfs/xfs_refcount.c:1399 has the explicit
+XFS_ERRTAG_REFCOUNT_FINISH_ONE -> EIO test branch. At 1416, acquisition of a
+new cursor propagates xfs_alloc_read_agf errors. A fault at the former point
+during this cleanup supplies a specific secondary-error branch into shutdown.
+This is source-derived composition, not an executed reproducer. No claim is
+made that GC causes both failures or that the hook can be globally enabled
+without affecting earlier refcount work. Nor does the shutdown reason label
+diagnose physical corruption as the initiating cause.
+
+Backrefs: fs/xfs/xfs_ioend.c:200; fs/xfs/xfs_reflink.c:663-786;
+fs/xfs/libxfs/xfs_refcount.c:1382-1463,1997;
+fs/xfs/xfs_refcount_item.c:400-420, xfs_refcount_update_defer_type;
+fs/xfs/libxfs/xfs_defer.c:579-764.
