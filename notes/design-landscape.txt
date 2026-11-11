@@ -567,3 +567,27 @@ The abstract warnOnce :: m () permits this, but does not yet specify the warning
 state or its transitions. A returning interpretation that merely records a log
 message would omit these source paths. The call-site once state, suppression,
 global warning policy and count are relevant inputs to a fuller denotation.
+
+XFS SHUTDOWN IS NOT SYNONYMOUS WITH KERNEL PANIC
+
+At the same pin, fs/xfs/xfs_fsops.c:489 xfs_do_force_shutdown sets mount shutdown
+state. A repeated caller waits through xlog_shutdown_wait and returns; the first
+caller invokes xlog_force_shutdown, emits diagnostics and reports filesystem
+shutdown. This is not an unmount. The comment's strong persistence/consistency
+claim is not established here: log shutdown and outstanding I/O need expansion.
+
+Concrete caller-visible admission checks occur in xfs_file.c:277 and :307:
+read_iter and splice_read return -EIO when mount shutdown is observed. At :1122
+write_iter likewise returns -EIO, but its zero-length check returns zero BEFORE
+the shutdown check. Thus even 'all operations fail after shutdown' would lose
+source behavior. These are entry-path checks, not a claim about operations
+already in flight, mmap accesses, or every syscall on the mount.
+
+Diagnostics again prevent an unconditional normal-return claim. In
+xfs_message.c:55 _xfs_alert_tag, a matching xfs_panic_mask/panic_tag causes
+BUG_ON(do_panic). xfs_do_force_shutdown calls this tagged alert after invoking
+log shutdown. BUG/oops handling must be distinguished from an explicit panic()
+call; its architecture/configuration-dependent process/system consequences are
+not yet recovered here. Without that escalation, mount shutdown permits ordinary
+error returns rather than inherently stopping the kernel or killing the caller.
+No current host/guest mask setting is asserted.
