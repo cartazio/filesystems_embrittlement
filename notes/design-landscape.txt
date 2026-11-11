@@ -789,3 +789,20 @@ ext4_handle_error. Its keep-running decision is !force_ro && ERRORS_CONT, so
 ERRORS_CONT does not prevent this forced transition. Panic policy can still
 terminate the path instead. Journal abort and ext4 emergency-RO are separate
 state changes, potentially observed by different callers at different times.
+
+MATCHED FAILURE STAGE: EXT4 JOURNAL WRITE AND XFS LOG WRITE
+
+xfs_log.c xlog_ioend_work converts the log bio completion status to errno and,
+on error, calls xlog_force_shutdown(SHUTDOWN_LOG_IO_ERROR). It then completes
+log-buffer state processing. This path does not consult the configurable
+metadata-buffer retry policy in xfs_buf.c. In the inspected log submission path,
+data-cache flush failure and bio_add_vmalloc failure also branch to log shutdown;
+the shutdown reason name therefore does not uniquely identify a device failure.
+
+At this matched stage both ext4/JBD2 and XFS have direct filesystem-wide
+escalation paths from failed journal/log writes: JBD2 abort followed by ext4's
+aborted-journal detection, versus XFS log/mount shutdown. The published state
+and later error responses differ, but the existence of unlimited XFS metadata
+writeback retries does not distinguish this log-write stage. These observations
+begin at an error reported to the filesystem; lower-layer retries and actual
+hardware fault causes are not inferred from the reported completion alone.
