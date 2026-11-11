@@ -223,3 +223,190 @@ anything beyond description. It already supports local calculation by its
 equations. Remaining questions concern which component meanings to recover,
 how to connect them faithfully, and what useful results follow. No whole-system
 encoding, proof method, or mandatory rewrite of existing models is chosen here.
+
+CURRENT DIRECTION -- 2026-11-11
+
+Carter's subsequent clarifications supersede requirements above that every
+piece must run. The deliverable may be a typechecked, factored semantic account
+with back-references to implementations. It describes full operation paths to
+characterize reliability and divergence across POSIX operations, non-POSIX
+extensions and filesystem-specific operations. Abstract components are allowed;
+their meanings and dependencies must remain explicit. A runnable whole-system
+simulator and a refinement proof are not prerequisites.
+
+First informally articulate the large complementary checklist of reliability
+conditions, then denote them as queries on the described system. Do not replace
+this descriptive work with a proof project. A proof language that statically
+discharges recovered queries is a possible later use. Linux as the erased
+program is the chosen framing, not a conjecture that needs hedging; satisfaction
+of particular recovered obligations is a separate question.
+
+Language encodings and translations can express the meanings of sequences at
+different levels. Carter proposed starting with snapshot-coherent read-modify-
+write filesystem semantics. This can be an actual filesystem's semantics,
+not merely a simulator implementation technique. The assistant proposed
+per-operation coherent reads and validated atomic commit, respecting real-time
+order; this precise transaction formulation remains a proposal in the dialogue.
+Live-state visibility, persistence and application sequences spanning multiple
+calls must be specified separately. STM is a possible interpretation, not a
+mandatory dependency or a synonym for the filesystem meaning.
+
+NEXT EXAMPLE PROPOSED: RENAME
+
+Source read: POSIX.1-2024 rename specification,
+https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html
+
+Concrete semantic distinctions from the specification:
+- Same existing entry, or two entries naming the same existing file: success
+  with no other action. A naive delete-source/replace-target account loses this.
+- Replacement keeps the target name observable as referring to the previous
+  target or the source; there is no intervening absent-target observation.
+- Removing the target's last name does not destroy contents still held open.
+- The final symbolic-link component is acted upon, not followed.
+- Directory compatibility, emptiness, path validity and permissions matter.
+- Parent-directory modification/status-change timestamps are marked for update.
+- Failure other than EIO leaves the named target unaffected. Do not silently
+  turn this scoped requirement into a universal rollback claim for all errors.
+
+This suggests distinct names/entries, file objects and open references in the
+account. These are candidate semantic ingredients, not yet a new implemented
+type hierarchy or a complete rename definition. The existing models/namespace
+directory must be inspected before adding overlapping definitions.
+
+RENAME FAILURE ASYMMETRY -- DIALOGUE CORRECTION
+
+Carter's latch question concerned encoding the asymmetric failure condition,
+not selecting a synchronization implementation. The useful statement is:
+failure other than EIO implies target unaffected. Success and EIO are not
+constrained by this one implication; their meanings require the other clauses.
+Do not equate passing this clause with satisfying the whole rename relation.
+
+models/namespace/RenameClauses.hs records that implication in Haskell. Its
+Unaffected relation remains an explicit parameter: preserving a name-to-object
+mapping alone would not establish that the target file was unaffected. The
+target parameter refers to the target being discussed across the transition;
+it is not independently resolved again in the successor state. This is one
+typed clause, not a finished POSIX model, executable filesystem, or Linux
+implementation correspondence result. It introduces no latch or commit protocol.
+
+ATOMICITY GRAIN AND ATOMIC PROGRAMS -- CARTER'S CLARIFICATION
+
+Two questions must remain distinct:
+1. What is atomic: a micro-operation, an exposed operation, or a program fragment?
+2. Can programs composed from operations themselves be given atomic meaning?
+
+The earlier per-syscall starting point was an assistant restriction, not Carter's
+chosen limit. Individually atomic calls do not make their sequential composition
+atomic. The semantic account should express the distinction without selecting
+a locking or validation implementation.
+
+Possible presentations to discuss:
+- A transaction language: compose transaction actions, then submit the resulting
+  program as one atomic interaction. Ordinary calls can be singleton programs.
+- A general interaction language with explicit atomic regions. This exposes the
+  locations of boundaries and permits sequences of distinct atomic regions.
+These can be related presentations rather than exclusive designs. Nested regions,
+failure handling, retry and persistence require stated meanings; their semantics
+must not be inferred solely from the name STM or from a Haskell do-block.
+
+An operation returning an error value and a transaction aborting are different
+events. A program may branch on the former. Whether an error aborts a surrounding
+atomic program is part of its defined semantics, not a consequence of using an
+Either-like return type. The rename failure clause remains applicable to the
+operation's before/after states; the observations exposed by a containing atomic
+program are a further question.
+
+AtomicPrograms.hs gives a typechecked candidate for this distinction: transaction
+bind threads intermediate state without creating boundaries; Program.Atomic
+introduces one observable transition for a whole transaction. The scope is
+terminating deterministic transactions, with no persistence, abort or retry
+semantics supplied yet. It is a semantic encoding, not a concurrency runtime.
+Filesystem operation bodies remain to be defined.
+
+A scalar illustration starts at 0, reads and increments, with an environment
+write of 10 after the first atomic boundary. With one boundary the increment
+finishes before that write, leaving 10. With separate read/write boundaries,
+the captured 0 is used after the environment write, leaving 1. GHC evaluation
+returned (Just 10,Just 1). This distinguishes the boundaries in this defined
+semantics; it is not an experiment on a filesystem. Both AtomicPrograms.hs and
+RenameClauses.hs passed ghc -Wall -Werror -fno-code.
+
+RenameEntries.hs supplies the entry-map effect in that transaction semantics.
+Resolved parent/name pairs map to object identities. The same-object branch
+keeps both aliases; replacement removes the source entry and installs its
+referent at the destination, reporting the displaced identity without treating
+that as object destruction. Its SourceAbsent/SameObject/Relocated results are
+semantic cases, not a claimed complete POSIX errno interface. Path resolution,
+permissions, directory topology, timestamps and object lifetime remain outside
+this projection. This is an incremental definition, not a scope reduction of
+the intended full operation-path account.
+
+Implementation anchor checked in pinned Linux fs/namei.c: vfs_rename returns
+zero for source == target at 6110-6111. At 6226 it invokes the filesystem rename
+callback; an error jumps to cleanup before the subsequent VFS dentry move.
+That control flow alone does not establish rollback of the callback's effects.
+Pin: fa4ad798f6f681031775266044ba1b0cf3c670bd.
+
+EXT4 RENAME: FIRST ERROR-PATH EMBODIMENT
+
+At that same pin, fs/ext4/namei.c ext4_setent:3644-3669 first obtains journal
+write access, then writes ent->de->inode (3654), updates directory version/time,
+and invokes ext4_mark_inode_dirty (3659). For non-inline entries it also invokes
+ext4_handle_dirty_dirblock (3662), whose error can override the earlier result.
+Thus the helper's control flow includes error returns after a buffer mutation.
+
+ext4_rename:3944-3947 calls that helper for an existing target and goes to
+end_rename on error. After a successful target update, another error exit is
+possible at source-inode dirtying (3958-3960), before source-entry deletion at
+3966. end_rename:4031-4051 explicitly resets the old entry only in the whiteout
+error branch; the ordinary branch stops the journal handle and releases buffers.
+The return value of ext4_journal_stop is not assigned to retval here.
+
+These observations recover ordering and return-value dependencies, not yet
+the set of reachable errno outcomes, user-visible states or recovered disk
+states. Those require expanding the dirtying/journal/error-policy meanings and
+the relevant observation paths. No POSIX violation or crash outcome is inferred.
+The immediate semantic need is to distinguish mutation of directory buffers,
+VFS dentry publication, journal state, and the outcome returned to the caller.
+An unconditional 'error means original whole state' equation would erase these
+distinctions before they could be investigated.
+
+DIRTYING DEPENDENCIES INSPECTED
+
+At the same pin, namei.c:404 ext4_handle_dirty_dirblock updates the directory
+checksum then delegates to ext4_handle_dirty_metadata. ext4_jbd2.c:380 sets
+buffer metadata/priority/uptodate flags before dispatching by whether the handle
+is journaled. The journaled branch calls jbd2_journal_dirty_metadata; unexpected
+errors on an unaborted handle trigger error/abort handling. The nonjournaled
+branch marks the buffer dirty and may synchronize it, returning EIO on the
+checked buffer write-error condition. Neither branch is an abstract rollback.
+
+fs/jbd2/transaction.c:1517 begins jbd2_journal_dirty_metadata. Its inspected
+prefix returns EROFS for an aborted handle, EUCLEAN for missing journal-buffer
+association, EINVAL on checked transaction/list association failures, and
+ENOSPC when the checked buffer credit count is exhausted. It checks abort again
+under the buffer-state lock. Thus a caller model must not invent arbitrary
+independent helper responses: these outcomes are queries on actual journal,
+handle, buffer and credit state. This read does not establish their reachability
+along the particular rename path, nor all effects of error-policy handling.
+
+ext4_jbd2.c:130 __ext4_journal_stop combines handle->h_err with the result of
+jbd2_journal_stop (the existing handle error takes precedence), and may invoke
+ext4 error handling. ext4_rename does not incorporate that returned value into
+its retval. A returned code and effects on filesystem-wide error state are
+therefore distinct outputs to recover in the semantic account.
+
+inode.c:7633 __ext4_mark_inode_dirty first reserves inode write access, then
+marks the inode location dirty, and reports errors through ext4_error_inode_err.
+The effects of those dependencies, including filesystem error policy, remain
+unexpanded. These source observations are not yet a completed error trace.
+
+Ext4SetEntry.hs now records the composition of ext4_setent with explicitly
+parameterized component operations. It preserves two easily lost details:
+inode-dirty failure does not short-circuit subsequent non-inline block dirtying;
+a block-dirty failure is reported and overrides the inode result. The initial
+write-access failure does short-circuit before entry mutation. Source wrappers
+for tracing/debug annotations are omitted; no extra atomic boundary is asserted.
+The supplied effect semantics must account for dependencies/interference. This
+module typechecks with -Wall -Werror but has not been differentially compared
+with the C function. Its abstract dependencies are not yet full definitions.
