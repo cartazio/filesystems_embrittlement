@@ -593,7 +593,7 @@ not yet recovered here. Without that escalation, mount shutdown permits ordinary
 error returns rather than inherently stopping the kernel or killing the caller.
 No current host/guest mask setting is asserted.
 
-X86 BUG/OOPS: CURRENT TASK DEATH IS A SEPARATE OUTCOME
+X86-64 (AMD64) BUG/OOPS: CURRENT TASK DEATH IS A SEPARATE OUTCOME
 
 Pinned arch/x86/kernel/traps.c handle_bug continues past recognized warnings,
 but a fatal BUG follows invalid-op handling. Subject to trap notifiers and
@@ -613,6 +613,8 @@ expansion. There is no normal syscall response or opportunity for the faulting
 thread to catch this as a userspace SIGSEGV on that path. The source explicitly
 notes possible leaked references after oops: task death is not kernel rollback.
 This is a conditional x86 path, not an architecture-independent BUG theorem.
+Linux's arch/x86 directory includes both 32-bit and 64-bit implementations;
+the stack-rewind assembly inspected above is explicitly entry_64.S.
 
 BTRFS ERROR RESPONSE: READ-ONLY, TRANSACTION ABORT, AND FATAL PATHS
 
@@ -693,3 +695,21 @@ waiters after attaching the callback and holding a log-buffer reference. This
 is assignment of a commit record's log position, not its I/O completion. Source
 names containing 'commit' cover distinct events that the account must name by
 their actual state changes. Item-specific unpin effects remain unexpanded.
+
+BTRFS AVAILABILITY AND RESTORING WRITES
+
+Carter's clarification: the transaction question referred to Btrfs, not ext4's
+JBD2. Keep those shared transaction structures distinct. Forced read-only is a
+potential application/system availability failure, even when the kernel and
+processes remain alive. Integrity preservation, kernel survival, process survival,
+successful requests and useful application progress are separate predicates.
+
+At the pin, super.c:1282 btrfs_remount_rw rejects BTRFS_FS_ERROR with -EINVAL and
+the diagnostic 'remounting read-write after error is not allowed'. fs.h:1212
+defines that predicate as READ_ONCE(fs_info->fs_error), the field written by
+__btrfs_handle_fs_error. Thus a normal read-write remount is explicitly blocked
+while that error state is present; this is not merely a freely toggled RO bit.
+Fresh-mount recovery and the underlying fault's persistence remain separate
+questions. The branch does not establish permanent data loss or that a reboot
+alone repairs anything. It does establish an obstacle to restoring application
+writes in the existing filesystem instance, relevant especially for a root fs.
