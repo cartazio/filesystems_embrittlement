@@ -1224,6 +1224,17 @@ Further clarification from Carter: specifically filesystems backed by S3,
 not simply applications using blob APIs or Iceberg tables. Keep direct
 object-key adapters distinct from filesystems with a separate metadata service.
 
+Carter then clarified the purpose: he is constructing examples, not asking
+for a product investigation. The important connection is that different
+interfaces force different distributed-message agreement problems. Record
+which observations/results must agree, among which participants, under which
+failure assumptions; do not silently substitute global consensus for all
+forms of agreement. His additional unfinished point remains unspecified.
+The assistant's later suggestion about human recovery burden is its own
+suggestion, not an identification of Carter's unfinished point. The Ceph
+remark reports Carter's experience of others' opinions, not a reliability
+measurement or a request to evaluate/adopt Ceph.
+
 JuiceFS Community cache documentation, read 2026-11-11 (current, not a pinned
 implementation), describes default upload-before-metadata-commit ordering.
 With client --writeback enabled, data is staged locally, metadata committed,
