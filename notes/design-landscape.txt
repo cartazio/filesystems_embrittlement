@@ -1109,3 +1109,22 @@ while excluding earlier filesystem waits and preparation before start. Do not
 interpret a timeout as a measurement of GC duration. Controller internal GC
 progress and its error-recovery start remain separate, generally unobserved
 events in this source account.
+
+INTERRUPTED WRITE CONTENT IS NOT DETERMINED BY HOST STATUS
+
+NVM Command Set revision 1.3 section 2.1.4.3 explicitly applies AWUPF/NAWUPF
+to power failure OR other error conditions interrupting a write. Within the
+applicable size and atomic-boundary constraints, the subsequent-read guarantee
+is all old data or all new data, not necessarily old data. Outside those
+constraints this section provides no such guarantee. Section 2.1.4.2 says the
+normal-operation AWUN/NAWUN guarantee does not cover these error conditions.
+Actual parameter values, namespace format/boundaries, and atomicity mode must
+be identified before specializing this rule. No device values were measured.
+
+This is a conditional protocol rule, not proof that any particular timeout
+interrupted a write: a host may simply not have observed completion. Keep the
+host result and resulting storage contents separate. Even an applicable
+all-old-or-all-new guarantee does not let the host infer which outcome occurred
+from a timeout alone. Nor does this establish atomicity of a filesystem update
+that uses several commands. Exact Abort/reset semantics still require the Base
+Specification; do not use this section as their substitute.
