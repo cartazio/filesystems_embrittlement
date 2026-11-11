@@ -843,3 +843,25 @@ path reaches delayed-reference allocation and it fails, the inspected callers
 escalate to transaction abort. Actual allocation-failure likelihood and a live
 reproduction remain unmeasured. Reserving disk metadata space does not reserve
 these later heap allocations; the implementation performs them separately.
+
+ALLOCATION FAILURE REACHABILITY IS NOT A FREE BOOLEAN
+
+include/linux/gfp_types.h defines GFP_NOFS as __GFP_RECLAIM | __GFP_IO: direct
+reclaim and background reclaim are allowed, filesystem recursion is excluded.
+It is neither a nonblocking allocation nor a no-failure guarantee. The slab
+allocator can satisfy requests from existing objects before page allocation is
+needed; that full path has not been modeled here.
+
+At the pin mm/page_alloc.c __alloc_pages_may_oom calls out_of_memory, and the
+slow path retries when did_some_progress is set. mm/oom_kill.c out_of_memory
+returns true for !__GFP_FS and non-memcg OOM before ordinary victim selection
+(after earlier handling such as a current task already about to free memory).
+Thus a NOFS allocation reaching this route can retry rather than immediately
+return NULL or select a new victim. The source explicitly discusses dependence
+on progress by other requests. No bounded response time follows from the flags.
+
+The snapshot trace remains conditional on actual allocation failure. A fault-
+injected NULL validates the downstream error path, not the frequency or natural
+reachability of that NULL under normal pressure. Pressure can also manifest as
+waiting. Do not infer 'low free RAM -> immediate ENOMEM -> readonly' from the
+presence of the filesystem's error branch.
