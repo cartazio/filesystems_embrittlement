@@ -922,3 +922,21 @@ write-error threshold from superblock device count minus one; device barriers
 are checked separately before those writes. Do not transfer the ordinary
 mirrored-write threshold to flush or superblock behavior. In particular, neither
 'one copy failed' nor 'another copy succeeded' alone decides full commit success.
+
+BTRFS FLUSH FAILURE: THE ACTUAL SCOPE TEST
+
+disk-io.c write_dev_flush clears the device FLUSH_FAILED flag and submits an
+empty PREFLUSH bio. wait_dev_flush waits for a submitted request and sets that
+flag on any nonzero completion status. barrier_all_devices does not reject every
+flush failure: only errors_wait && !btrfs_check_rw_degradable yields -EIO.
+The caller write_all_supers then aborts the transaction on that error.
+
+volumes.c btrfs_check_rw_degradable walks the mapped chunks, comparing each
+chunk's count of absent/missing/flush-failed stripe devices against its profile's
+tolerated failures. Failure of any checked chunk rejects writable operation.
+This is broader than checking only blocks changed by the current application.
+It also accounts for redundancy rather than treating a single device error as
+sufficient in all layouts. The predicate establishes the implementation's
+admission rule, not that all data on a flagged device was lost or that retry or
+narrower operation refusal would be unsound. Flush status supplies uncertainty
+about persistence, not an inventory of which preceding writes reached media.
