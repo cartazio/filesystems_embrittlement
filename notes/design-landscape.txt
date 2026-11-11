@@ -735,3 +735,24 @@ reasons; no universal remount return value is claimed here.
 The compared fact is the distinction between ordinary access-mode changes and
 failure-state recovery, not equal error severity, frequency, durable outcomes,
 or recovery procedure. Establishing those requires matched fault/operation paths.
+
+ORIGINATING TRIGGER: XFS METADATA BUFFER WRITE FAILURE
+
+The prior list of shutdown reason names is not a list of sufficient triggers.
+At the pin xfs_buf.c xfs_buf_ioend_handle_error distinguishes recovery (forces
+SHUTDOWN_META_IO_ERROR immediately), synchronous writes (error left for caller),
+and asynchronous writes. Async first/new-error handling resubmits; subsequent
+failures call xfs_buf_ioerror_permanent. That predicate tests configured retry
+count, elapsed timeout, and unmount-with-fail_unmount. Only its true branch here
+forces shutdown. Transient handling marks log items failed for later retry.
+
+xfs_sysfs.c xfs_error_meta_init initializes default/EIO/ENOSPC metadata policy
+to unlimited retries and timeout, ENODEV to zero retries/timeout. The async
+first-error resubmission precedes that policy test, so even zero settings must
+not be paraphrased as no retry anywhere. Runtime settings may differ. This is
+metadata-buffer writeback, not the separate journal/log-write error path.
+
+Consequently 'metadata I/O error -> shutdown' was too coarse as a causal rule.
+Recovery context, sync/async ownership, prior error history, retry policy and
+unmount state participate. Unlimited retries also do not prove useful progress:
+the system can remain write-impaired without entering the shutdown flag state.
