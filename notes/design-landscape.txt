@@ -806,3 +806,22 @@ and later error responses differ, but the existence of unlimited XFS metadata
 writeback retries does not distinguish this log-write stage. These observations
 begin at an error reported to the filesystem; lower-layer retries and actual
 hardware fault causes are not inferred from the reported completion alone.
+
+CONDITIONAL NON-I/O TRIGGER: SNAPSHOT MEMORY ALLOCATION
+
+Pinned transaction.c:1838 create_pending_snapshot calls btrfs_copy_root and
+aborts the transaction on any nonzero return. ctree.c:243 btrfs_copy_root calls
+btrfs_alloc_tree_block and propagates its error. extent-tree.c:5339 allocation
+has a branch for !SKINNY_METADATA || flags != 0 that allocates a delayed extent
+operation; NULL yields -ENOMEM after buffer/reservation cleanup. delayed-ref.h:347
+implements that allocation with kmem_cache_alloc(..., GFP_NOFS), not NOFAIL.
+For an ordinary snapshot with this metadata feature disabled, this gives a
+conditional source path from failed memory allocation to shared transaction
+abort and forced read-only, without requiring a device I/O failure.
+
+The feature guard matters: do not present this specific allocation as executed
+on every modern/default Btrfs filesystem. No memory-pressure reproduction,
+failure frequency, or current filesystem feature setting was measured. Earlier
+snapshot setup allocations return ENOMEM locally, so the failed allocation's
+location changes its scope of impact. This establishes a conditional code path,
+not that ordinary memory pressure inevitably reaches it.
