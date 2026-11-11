@@ -1071,3 +1071,16 @@ physical flash. Controller reclamation scheduling and physical erase completion
 are not specified by this C function; protocol guarantees require their own
 source. Keep logical blocks freed by the filesystem, ranges communicated for
 deallocation, and physical pages ready for programming as distinct quantities.
+
+Protocol evidence: NVM Express NVM Command Set Specification revision 1.3,
+ratified 2026-07-31, sections 3.3.3 through 3.3.3.3 (read extracted PDF text):
+https://nvmexpress.org/wp-content/uploads/NVM-Express-NVM-Command-Set-Specification-Revision-1.3-Ratified-2026.07.31.pdf
+Dataset Management is explicitly advisory: a compliant controller may take no
+action. Figure 46 says AD permits deallocation; section 3.3.3.1 further says
+the controller may take no action on any or all blocks whose attributes it
+processes. Section 3.3.3.3 requires a completion entry reporting command status,
+not a count of physically reclaimed pages. Consequently successful DSM/AD
+completion is not a certificate that the requested ranges were deallocated,
+much less that physical erase work finished or writable capacity was reserved
+for a subsequent command. This is the cited revision's contract, not evidence
+of Carter's SSD's negotiated capabilities or actual controller policy.
