@@ -1128,3 +1128,22 @@ all-old-or-all-new guarantee does not let the host infer which outcome occurred
 from a timeout alone. Nor does this establish atomicity of a filesystem update
 that uses several commands. Exact Abort/reset semantics still require the Base
 Specification; do not use this section as their substitute.
+
+SUPPORT AND WORKLOAD APPLICABILITY QUALIFICATIONS
+
+NVM Command Set revision 1.3 section 2.2.3 Figure 16 marks Error Recovery
+(feature 05h) mandatory for I/O controllers supporting that command set, and
+prohibited for Administrative and Discovery controller types. Figure 17's
+optional entry concerns logging the feature in the Persistent Event Log, not
+support for the feature itself. Mandatory support does not establish a nonzero
+configured TLER value or Limited Retry on every command. Earlier revisions and
+the specific device's capabilities have not been checked here.
+
+Carter challenged the practical relevance of the high-load case. The cited
+near-full sustained logging workload demonstrates a reported incident, not its
+prevalence under ordinary desktop or external-drive workloads. Do not infer
+either that such stalls are common or that an extreme workload is necessary.
+Likewise loss of I/O service is not evidence of permanent hardware bricking.
+The phrase 'USB brick' has not established a USB-to-NVMe enclosure topology;
+that was an assistant interpretation. If the path is USB mass storage, the
+native PCIe NVMe host-driver trace is not its host recovery implementation.
