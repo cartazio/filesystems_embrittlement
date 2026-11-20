@@ -1,0 +1,15 @@
+cabal-version: 3.0
+name: append-semantics
+version: 0.1.0.0
+build-type: Simple
+author: Carter Schonwald
+synopsis: Application observations of a bounded Linux buffered append
+
+executable append-semantics
+  main-is: Main.hs
+  other-modules: CProjection, KernelAppend, Observations, Queries, TlcTarget, SizePullback,
+                 JoinFields, JoinRender, Ext4Join
+  default-language: Haskell2010
+  ghc-options: -Wall -Werror
+  build-depends: base >=4.17 && <5, containers, language-c ==0.10.2,
+                 directory, filepath, process, pretty, mtl, ralist ==0.4.1.0
