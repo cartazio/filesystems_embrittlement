@@ -100,5 +100,22 @@ main=do
          ("opposite arms reached the same exit",yes/=no),
          ("residual exits have equal control keys",yesKey/=noKey)],not ok]
   check (unlines failures) (null failures)
+  -- A capture is an outer use. One arm needs slot 3; dropping it in the
+  -- other arm still matters. Only slot 4 can disappear from both packets.
+  let resume=Field [Bind(v 7)(Entry[d])] (Block [] (Jump(A.SiteNo 0)(a 7)[a 6]))
+      closure=Define(Group (v 5) (M.singleton (v 6) (d,a 2)) M.empty (M.singleton label resume))
+      fork :: Slot -> [Atom] -> [Function Op]
+      fork lastSlot extra=probe(Block
+        [TupleLet [slot 2,slot 3,lastSlot] (Split(Scalar(A.BitLit 32 8))),closure]
+        (If (a 0)
+          (BindExit [] (Drop(a 0:extra)) (Jump(A.SiteNo 1)(a 1)[a 3]))
+          (BindExit [] (Drop(a 3:a 0:extra)) (Jump(A.SiteNo 2)(Select(a 5)label)[a 1]))))
+      source=fork (slot 4) [a 4]
+      reduced=greedySlots source
+  check "only remove drops of erased structural binders" (reduced==fork (Dead d) [])
+  mapM_ (\n->do
+    x<-either fail pure(execute source n)
+    y<-either fail pure(execute reduced n)
+    check "both branches retain their result" (fst x==8 && fst y==8)) [0,1]
   putStrLn("structural result: "++show after++"; maximum bound values "++show(maximum beforeSizes,maximum afterSizes))
   putStrLn "greedy positional slots, idempotence, checked scope, and execution agreement passed"

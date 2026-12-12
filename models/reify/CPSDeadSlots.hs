@@ -8,39 +8,42 @@ module CPSDeadSlots (greedySlots) where
 
 import LocalCPS
 import qualified LocalANF as A
+import Data.Traversable (mapAccumL)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 
+-- On indexJumps-checked input, identities are unique and uses follow their
+-- definitions. The computational use set for a whole block therefore suffices
+-- at every binding in it. Fields are separate blocks with explicit captures.
 greedySlots :: [Function op] -> [Function op]
-greedySlots=map function where
-  function(Function name ps body)=Function name ps(block body)
-  block(Block ss ex)=foldr stmt (Block [] (end ex)) ss
-  stmt s@(Let {}; Do {}) (Block ss ex)=Block(s:ss)ex
-  stmt(Define g)(Block ss ex)=Block(Define(g {fields=M.map field(fields g)}):ss)ex
-  stmt(TupleLet slots rhs) body=
-    let (slots',body')=prune slots body
-        Block ss ex=body'
-    in prepend slots' rhs ss ex
-  field(Field ps body)=Field ps(block body)
-  end(Jump s target as)=Jump s target as
-  end(If a y n)=If a(end y)(end n)
-  end(Switch a cs d)=Switch a(M.map end cs)(end d)
-  end(BindExit slots rhs ex)=
-    let (slots',Block _ ex')=prune slots(Block [] (end ex))
-    in if null slots' && emptyDrop rhs then ex' else BindExit slots' rhs ex'
-  prepend slots rhs ss ex=Block (if null slots && emptyDrop rhs then ss else TupleLet slots rhs:ss) ex
-
-emptyDrop :: Structural -> Bool
-emptyDrop(Split _)=False
-emptyDrop(Drop as)=null as
-
-prune :: [Slot] -> Block op -> ([Slot],Block op)
-prune slots body=(map mark slots,removeDrops dead body) where
-  live=computationUses body
-  dead=S.fromList[v | Live(Bind v _)<-slots,S.notMember v live]
-  mark(Live b@(Bind v t)) | S.member v dead=Dead t
-                        | otherwise=Live b
-  mark d@(Dead _)=d
+greedySlots = map function where
+  function (Function name ps body) = Function name ps (block body)
+  field (Field ps body) = Field ps (block body)
+  block body@(Block ss ex) = walk S.empty ss where
+    used = computationUses body
+    mark dead (Live (Bind v t)) | S.notMember v used = (S.insert v dead, Dead t)
+    mark dead slot = (dead, slot)
+    -- Only forget disposals of slots actually erased on this path. An unused
+    -- parameter, for example, still needs its Drop.
+    binding dead slots rhs = (slots', rhs', dead') where
+      (dead', slots') = mapAccumL mark dead slots
+      rhs' = case rhs of
+        Split _ -> rhs
+        Drop inputs -> Drop (filter (S.disjoint dead . atomUses) inputs)
+    walk dead [] = Block [] (end dead ex)
+    walk dead (s:rest) = case s of
+      (Let {}; Do {}) -> cons s (walk dead rest)
+      Define g -> cons (Define g { fields = M.map field (fields g) }) (walk dead rest)
+      TupleLet slots rhs -> case binding dead slots rhs of
+        ([], Drop [], dead') -> walk dead' rest
+        (slots', rhs', dead') -> cons (TupleLet slots' rhs') (walk dead' rest)
+    cons s (Block stmts exit) = Block (s:stmts) exit
+    end _ jump@Jump{} = jump
+    end dead (If a y n) = If a (end dead y) (end dead n)
+    end dead (Switch a cs d) = Switch a (M.map (end dead) cs) (end dead d)
+    end dead (BindExit slots rhs e) = case binding dead slots rhs of
+      ([], Drop [], dead') -> end dead' e
+      (slots', rhs', dead') -> BindExit slots' rhs' (end dead' e)
 
 atomUses :: Atom -> S.Set A.V
 atomUses(Var v)=S.singleton v
@@ -61,19 +64,3 @@ computationUses(Block ss ex)=S.unions(end ex:map stmt ss) where
   end(If a y n)=S.unions[atomUses a,end y,end n]
   end(Switch a cs d)=S.unions(atomUses a:end d:map end(M.elems cs))
   end(BindExit _ rhs e)=S.union(structural rhs)(end e)
-
-removeDrops :: S.Set A.V -> Block op -> Block op
-removeDrops dead (Block ss ex)=Block(concatMap stmt ss)(end ex) where
-  keep a=S.null(S.intersection dead(atomUses a))
-  structural(Split a)=Split a
-  structural(Drop as)=Drop(filter keep as)
-  stmt(TupleLet slots rhs)=
-    let rhs'=structural rhs
-    in if null slots && emptyDrop rhs' then [] else [TupleLet slots rhs']
-  stmt s@(Let {}; Do {}; Define {})=[s]
-  end(Jump s f as)=Jump s f as
-  end(If a y n)=If a(end y)(end n)
-  end(Switch a cs d)=Switch a(M.map end cs)(end d)
-  end(BindExit slots rhs e)=
-    let rhs'=structural rhs
-    in if null slots && emptyDrop rhs' then end e else BindExit slots rhs'(end e)
