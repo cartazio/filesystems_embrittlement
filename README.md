@@ -20,6 +20,7 @@ source links, current implementation boundaries, and continuation context.
 
 | Folder | Contents |
 | --- | --- |
+| [`models/reify/`](models/reify/README.md) | `corecord-ir`: standalone Cabal library for local ANF, jump-only control, and a small-step machine |
 | `models/writeback/` | Active TLA+ failure/retry and cache-read models with checker configurations |
 | `models/operational/` | Source-based Haskell component definitions, compositions, and C differential checks |
 | `models/flush/`, `coverage/`, `publication/`, `namespace/` | Earlier bounded models; namespace also contains the Lean lemma |
