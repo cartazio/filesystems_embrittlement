@@ -1,4 +1,4 @@
-{-# LANGUAGE OrPatterns, TemplateHaskell, PatternSynonyms #-}
+{-# LANGUAGE OrPatterns, TemplateHaskell, PatternSynonyms, KindSignatures #-}
 {-# OPTIONS_GHC -Werror=incomplete-patterns #-}
 -- Author: Carter Schonwald.
 -- Small-step control for LocalCPS. No C memory model, event alphabet, scheduler,
@@ -198,7 +198,7 @@ step domain (Program book) (control,state) = runExceptT $ case control of
     one xs@([]; _:_:_) = throwE (Arity 1 (length xs))
     checked = either throwE pure
     dataValue = checked . datum
-    next (Point owner offset _) = Point owner (offset+1) []
+    next (Point owner offset path) = Point owner (offset+1) path
     arm (Point owner offset path) label = Point owner offset (path++[label])
     atom env expression = case expression of
       Var name -> maybe (throwE (Unbound name)) pure (M.lookup name env)
@@ -217,21 +217,7 @@ step domain (Program book) (control,state) = runExceptT $ case control of
             Field pars body <- maybe (throwE (MissingField label)) pure (M.lookup label fs)
             pure (LocalEntry (A.InField selfName label) pars body (M.insert selfName object captured))
           (Data {}; GlobalEntry {}; LocalEntry {}; ParEntryValue {}; ResumeOperand {}; Halt) -> throwE NotARecord
-    struct env slots rhs=do
-      values<-case rhs of
-        Split a->replicate(length slots) <$> atom env a
-        Drop as->mapM_ (atom env) as >> pure []
-      unless(length slots==length values)(throwE(Arity(length slots)(length values)))
-      let used (Var v)=[v]
-          used (Select a _)=used a
-          used (Scalar {}; Global {}; Unit; ParEntry {})=[]
-          inputs=case rhs of Split a->[a]; Drop as->as
-          residual=foldr M.delete env(concatMap used inputs)
-      outputs<-sequence [case slot of
-        Live (Bind v t)->do x'<-argument t x; pure[(v,x')]
-        Dead t->argument t x >> pure []
-        | (slot,x)<-zip slots values]
-      pure(M.union(M.fromList(concat outputs))residual)
+    struct env = bindStructural (atom env) argument (\wanted actual -> throwE (Arity wanted actual)) env
     bind pars values = do
       unless (length pars == length values) (throwE (Arity (length pars) (length values)))
       M.fromList <$> sequence

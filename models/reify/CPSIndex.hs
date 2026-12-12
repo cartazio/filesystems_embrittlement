@@ -89,17 +89,13 @@ wellScoped globals (Function name ps b)=block(A.InFunction name)(bindings ps)b w
       mapM_(\(l,Field pars body)->block(A.InField(self g)l)(M.union(bindings pars)inside)body)(M.toList(fields g))
       block owner(M.insert(self g)record scope)(Block rest ex)
     []->end owner scope ex
-  struct scope slots rhs=do
-    ts<-case rhs of
-      Split a->do t<-atom scope a; pure(replicate(length slots)t)
-      Drop as->mapM_(atom scope)as >> pure []
-    unless(length ts==length slots)(Left "structural result arity")
-    let slotType (Live (Bind _ t))=shape t
-        slotType (Dead t)=shape t
-        live (Live (Bind v t))=[(v,shape t)]
-        live (Dead _)=[]
-    sequence_(zipWith (expect "structural result") (map slotType slots) ts)
-    pure(M.union(M.fromList(concatMap live slots))scope)
+  struct scope = bindStructural (atom scope) check arity scope
+    where
+      check t actual = do
+        let expected = shape t
+        expect "structural result" expected actual
+        pure expected
+      arity wanted actual = Left ("structural result arity: expected " ++ show wanted ++ ", got " ++ show actual)
   end owner scope(BindExit slots rhs ex)=struct scope slots rhs >>= \scope'->end owner scope' ex
   end owner scope(Jump site f args)=do
     target<-atom scope f

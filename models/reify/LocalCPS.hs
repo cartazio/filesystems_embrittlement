@@ -2,7 +2,7 @@
 -- Author: Carter Schonwald. Executable CPS normalization experiment.
 -- LocalANF is the current ingestion syntax; this output has only jumps.
 module LocalCPS (Type(..), pattern ControlTypeV1, Binder(..), Atom(..), Incoming(..), Group(..),
-                 Field(..), Function(..), Block(..), Stmt(..), Slot(..), Structural(..), Exit(..), normalize, normalizeNamed) where
+                 Field(..), Function(..), Block(..), Stmt(..), Slot(..), Structural(..), Exit(..), bindStructural, normalize, normalizeNamed) where
 import ClosedCases (closedCases)
 import Data.List.NonEmpty (NonEmpty((:|)))
 import qualified LocalANF as A
@@ -13,7 +13,7 @@ import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Data.Int (Int64)
 import Control.Monad.State.Strict
-import Control.Monad (unless)
+import Control.Monad (foldM, unless)
 
 data Type = DataType A.Ty | Entry [Type] | Record (M.Map Label [Type])
   deriving (Eq,Show)
@@ -39,6 +39,30 @@ data Stmt op = Let A.Binder op [Atom] | Do op [Atom] | Define (Group op)
   deriving (Eq,Show,Functor,Foldable,Traversable)
 data Exit = Jump SiteNo Atom [Atom] | If Atom Exit Exit | BindExit [Slot] Structural Exit
           | Switch Atom (M.Map Integer Exit) Exit deriving (Eq,Show)
+
+-- A structural binding consumes the roots of its inputs and introduces the
+-- live outputs simultaneously. Read every input in the old scope. Dead slots
+-- still have a position and a type, but never acquire a name. Both scope
+-- checking and execution use this operation, differing only in the payload.
+bindStructural :: Monad m
+               => (Atom -> m a) -> (Type -> a -> m a) -> (Int -> Int -> m ())
+               -> M.Map V a -> [Slot] -> Structural -> m (M.Map V a)
+bindStructural resolve check arity env slots rhs = case rhs of
+  Drop inputs -> do
+    mapM_ resolve inputs
+    unless (null slots) (arity (length slots) 0)
+    pure (foldr consume env inputs)
+  Split input -> do
+    x <- resolve input
+    let bind scope (Live (Bind v t)) = do
+          checked <- check t x
+          pure (M.insert v checked scope)
+        bind scope (Dead t) = check t x >> pure scope
+    foldM bind (consume input env) slots
+  where
+    consume (Var v) = M.delete v
+    consume (Select a _) = consume a
+    consume (Scalar {}; Global {}; Unit; ParEntry {}) = id
 
 $(closedCases "ControlTypeV1" ''Type ('DataType :| ['Entry,'Record]))
 
