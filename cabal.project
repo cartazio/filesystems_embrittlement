@@ -1,0 +1,5 @@
+packages: .
+
+-- The application in models/append has its own project and patched C frontend.
+-- The standalone control library needs only packages shipped with GHC.
+active-repositories: :none

@@ -1,0 +1,50 @@
+cabal-version: 3.0
+name:          corecord-ir
+version:       0.1.0.0
+synopsis:      Local binding groups, jump-only normalization and a small-step machine
+description:   Explicit lexical captures and incoming argument packets, checked
+               jumps and same-thread partial orders. No source language frontend
+               or heap interpretation is required.
+category:      Language
+author:        Carter Schonwald
+build-type:    Simple
+tested-with:   GHC == 9.14.2
+
+common shared
+  default-language: Haskell2010
+  ghc-options:      -Wall
+  build-depends:    base >=4.21 && <5, containers
+
+library
+  import:           shared
+  hs-source-dirs:   models/reify
+  exposed-modules:  LocalANF
+                    LocalANFIndex
+                    LocalCPS
+                    ParLet
+                    CPSIndex
+                    CPSMachine
+                    CPSStateKey
+                    CPSDeadSlots
+  other-modules:    ClosedCases
+  build-depends:    mtl, transformers, template-haskell
+
+common check
+  import:           shared
+  hs-source-dirs:   scripts/maintenance
+  build-depends:    corecord-ir
+
+test-suite local-anf
+  import:           check
+  type:             exitcode-stdio-1.0
+  main-is:          test_local_anf.hs
+
+test-suite jump-construction
+  import:           check
+  type:             exitcode-stdio-1.0
+  main-is:          check_jump_construction.hs
+
+test-suite structural-bindings
+  import:           check
+  type:             exitcode-stdio-1.0
+  main-is:          check_structural_bindings.hs
