@@ -6,6 +6,8 @@ import qualified LocalANF as A
 import CPSDeadSlots (greedySlots)
 import CPSIndex (indexJumps)
 import qualified CPSMachine as K
+import CPSStateKey (controlKey)
+import Data.Either (isLeft)
 import qualified Data.Map.Strict as M
 import Control.Monad (unless)
 
@@ -69,6 +71,34 @@ main=do
   -- variable which later code can access.
   let malformed=[Function(A.External "bad")[Bind(v 0)d,Bind(v 1)(Entry[d])]
         (Block[TupleLet[Dead d](Split(a 0))](Jump(A.SiteNo 0)(a 1)[a 2]))] :: [Function Op]
-  check "dead result cannot be referenced" (case indexJumps malformed of Left _->True; Right _->False)
+      probe body=[Function(A.External "probe")[Bind(v 0)d,Bind(v 1)(Entry[d])] body]
+      ret=Jump(A.SiteNo 0)(a 1)[a 0]
+      staleTuple=probe(Block[TupleLet[slot 2](Split(a 0))] ret)
+      staleExit=probe(Block[] (BindExit [] (Drop[a 0]) ret))
+      label=A.Label "resume"
+      selected=Select(a 0)label
+      staleRecord=[Function(A.External "record")[Bind(v 0)(Record(M.singleton label []))]
+        (Block[] (BindExit [] (Drop[selected]) (Jump(A.SiteNo 0)selected [])))]
+
+  -- After entry, If and BindExit, only the return continuation remains.
+  -- The residual jumps differ even though the guard no longer distinguishes them.
+  let arm i n=BindExit [] (Drop[a 0]) (Jump(A.SiteNo i)(a 1)[Scalar(A.BitLit 32 n)])
+  p<-either (fail . show) pure(K.program(probe(Block[] (If(a 0)(arm 0 11)(arm 1 22)))))
+  let advance config=K.step domain p config >>= either (Left . show) Right
+      residual n=do
+        (c,())<-advance (K.start (A.External "probe") [n],()) >>= advance >>= advance
+        case c of
+          K.Running _ env body | env==M.singleton (v 1) K.Halt -> Right(body,controlKey id c)
+          _->Left("unexpected residual control: "++show c)
+  (yes,yesKey)<-either fail pure(residual 1)
+  (no,noKey)<-either fail pure(residual 0)
+  let failures=[label' | (label',ok)<-
+        [("dead result cannot be referenced",isLeft(indexJumps malformed)),
+         ("TupleLet consumed input still in scope",isLeft(indexJumps staleTuple)),
+         ("BindExit consumed input still in scope",isLeft(indexJumps staleExit)),
+         ("Select consumed root still in scope",isLeft(indexJumps staleRecord)),
+         ("opposite arms reached the same exit",yes/=no),
+         ("residual exits have equal control keys",yesKey/=noKey)],not ok]
+  check (unlines failures) (null failures)
   putStrLn("structural result: "++show after++"; maximum bound values "++show(maximum beforeSizes,maximum afterSizes))
   putStrLn "greedy positional slots, idempotence, checked scope, and execution agreement passed"
